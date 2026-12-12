@@ -18,6 +18,7 @@ SELECT
     p.end_date AS p_end_date,
     p.zero_dep_addon AS p_zero_dep_addon,
     p.ncb_percent AS p_ncb_percent,
+    p.base_od_premium_inr AS p_base_od_premium_inr,
     g.name AS g_name,
     g.city AS g_city,
     g.network AS g_network,
@@ -177,6 +178,74 @@ def count_photos(connection: sqlite3.Connection, claim_id: str) -> int:
     return connection.execute(
         "SELECT COUNT(*) FROM claim_photos WHERE claim_id = ?", (claim_id,)
     ).fetchone()[0]
+
+
+def delete_document_files(
+    connection: sqlite3.Connection, claim_id: str, document_type: str
+) -> None:
+    """Drop the current file for one document type, ready for a replacement."""
+
+    connection.execute(
+        "DELETE FROM claim_document_files WHERE claim_id = ? AND document_type = ?",
+        (claim_id, document_type),
+    )
+
+
+def insert_document_file(
+    connection: sqlite3.Connection,
+    file_id: str,
+    claim_id: str,
+    document_type: str,
+    filename: str,
+    media_type: str,
+    content: bytes,
+    uploaded_at: str,
+) -> None:
+    """Store one uploaded document file. Caller owns the transaction."""
+
+    connection.execute(
+        """
+        INSERT INTO claim_document_files (
+            file_id, claim_id, document_type, filename, media_type, size_bytes, content,
+            uploaded_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            file_id,
+            claim_id,
+            document_type,
+            filename,
+            media_type,
+            len(content),
+            content,
+            uploaded_at,
+        ),
+    )
+
+
+def list_document_files(connection: sqlite3.Connection, claim_id: str) -> list[sqlite3.Row]:
+    """Return uploaded document metadata without the file bytes."""
+
+    return list(
+        connection.execute(
+            """
+            SELECT file_id, document_type, filename, media_type, size_bytes, uploaded_at
+            FROM claim_document_files WHERE claim_id = ? ORDER BY uploaded_at, file_id
+            """,
+            (claim_id,),
+        )
+    )
+
+
+def get_document_file(
+    connection: sqlite3.Connection, claim_id: str, file_id: str
+) -> sqlite3.Row | None:
+    """Return one document file's bytes and metadata for the given claim."""
+
+    return connection.execute(
+        "SELECT * FROM claim_document_files WHERE claim_id = ? AND file_id = ?",
+        (claim_id, file_id),
+    ).fetchone()
 
 
 def list_events(

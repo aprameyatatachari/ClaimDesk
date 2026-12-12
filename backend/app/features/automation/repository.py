@@ -151,6 +151,21 @@ def has_notification_since(
     )
 
 
+def has_notification(connection: sqlite3.Connection, claim_id: str, template: str) -> bool:
+    """Return whether a template was ever queued for the claim.
+
+    Re-triage uses this so a claim never receives the same message twice.
+    """
+
+    return (
+        connection.execute(
+            "SELECT 1 FROM notification_outbox WHERE claim_id = ? AND template = ?",
+            (claim_id, template),
+        ).fetchone()
+        is not None
+    )
+
+
 def store_evaluation(
     connection: sqlite3.Connection,
     claim_id: str,
@@ -172,3 +187,29 @@ def store_evaluation(
         queue_notification(
             connection, claim_id, draft.template, draft.recipient, draft.payload, created_at
         )
+
+
+def replace_evaluation(
+    connection: sqlite3.Connection,
+    claim_id: str,
+    evaluation: ClaimEvaluation,
+    created_at: str,
+) -> None:
+    """Swap stored flags for a re-triage, queueing only unseen notifications.
+
+    A claim that was already acknowledged or asked for documents must not
+    receive the same message again just because the engine ran a second time.
+    """
+
+    connection.execute("DELETE FROM claim_flags WHERE claim_id = ?", (claim_id,))
+    for flag in evaluation.flags:
+        connection.execute(
+            "INSERT INTO claim_flags (claim_id, flag, reason) VALUES (?, ?, ?)",
+            (claim_id, flag, evaluation.flag_reasons[flag]),
+        )
+
+    for draft in evaluation.notifications:
+        if not has_notification(connection, claim_id, draft.template):
+            queue_notification(
+                connection, claim_id, draft.template, draft.recipient, draft.payload, created_at
+            )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, File, Request, Response, UploadFile, status
+from fastapi import APIRouter, File, Form, Request, Response, UploadFile, status
 
 from app.clock import now_naive
 from app.config import Settings
@@ -17,12 +17,15 @@ from app.errors import (
 )
 from app.features.claims import (
     PendingPhoto,
+    add_document,
     add_photos,
     create_claim,
     get_customer_claim,
+    get_document,
     get_photo,
     get_public_status,
     list_customer_claims,
+    record_decision,
 )
 from app.features.claims.photo_validation import size_limit_text
 from app.features.garages import garage_summary, list_garages
@@ -42,6 +45,8 @@ from app.schemas import (
     ClaimStatusResponse,
     CustomerClaimDetail,
     CustomerClaimSummary,
+    CustomerDecisionRequest,
+    DocumentUploadResponse,
     FiledClaimResponse,
     GarageSummary,
     PhotoUploadResponse,
@@ -199,4 +204,66 @@ def customer_photo(
             "Cache-Control": "private, max-age=300",
             "X-Content-Type-Options": "nosniff",
         },
+    )
+
+
+@router.post(
+    "/customer/claims/{claim_id}/documents",
+    status_code=status.HTTP_201_CREATED,
+)
+def upload_document(
+    claim_id: str,
+    request: Request,
+    connection: Connection,
+    session: RequiredSession,
+    document_type: Annotated[str, Form()],
+    file: Annotated[UploadFile, File()],
+) -> DocumentUploadResponse:
+    """Upload one required document for a claim under the verified policy."""
+
+    settings: Settings = request.app.state.settings
+    content = file.file.read(settings.max_upload_bytes + 1)
+    result = add_document(
+        connection,
+        claim_id,
+        session["policy_id"],
+        document_type.strip().upper(),
+        PendingPhoto(filename=file.filename or "", content=content),
+        settings,
+    )
+    return DocumentUploadResponse(**result)
+
+
+@router.get("/customer/claims/{claim_id}/documents/{file_id}")
+def customer_document(
+    claim_id: str,
+    file_id: str,
+    connection: Connection,
+    session: RequiredSession,
+) -> Response:
+    """Serve stored document bytes for a claim under the verified policy."""
+
+    document = get_document(connection, claim_id, file_id, session["policy_id"])
+    return Response(
+        content=document["content"],
+        media_type=document["media_type"],
+        headers={
+            "Content-Disposition": f'inline; filename="{document["filename"]}"',
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/customer/claims/{claim_id}/decision")
+def decide_claim(
+    claim_id: str,
+    payload: CustomerDecisionRequest,
+    connection: Connection,
+    session: RequiredSession,
+) -> CustomerClaimDetail:
+    """Record the customer's answer to the no-claim-bonus advisory."""
+
+    return CustomerClaimDetail(
+        **record_decision(connection, claim_id, session["policy_id"], payload.decision)
     )

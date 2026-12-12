@@ -128,6 +128,7 @@ NEXT_ACTION_LABELS: dict[str, str] = {
 CLAIM_FILED_PUBLIC_MESSAGE = "Claim filed. We have your request and will review it."
 
 UPLOAD_RECEIVED_PUBLIC_MESSAGE = "We received your photos and passed them to the reviewer."
+DOCUMENT_RECEIVED_PUBLIC_MESSAGE = "We received your document and passed it to the reviewer."
 
 
 def status_label(status: str) -> str:

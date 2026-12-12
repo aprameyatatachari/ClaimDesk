@@ -13,6 +13,7 @@ from app.db import transaction
 from app.domain import (
     CLAIM_FILED_PUBLIC_MESSAGE,
     DOCUMENT_LABELS,
+    DOCUMENT_RECEIVED_PUBLIC_MESSAGE,
     STATUS_PUBLIC_MESSAGES,
     UPLOAD_RECEIVED_PUBLIC_MESSAGE,
 )
@@ -27,6 +28,7 @@ from app.features.automation import (
     list_outbox,
     load_existing_claims,
     missing_documents,
+    replace_evaluation,
     store_evaluation,
 )
 from app.features.claims import repository
@@ -47,13 +49,33 @@ from app.features.claims.serializers import (
     serialize_events,
     serialize_photos,
     serialize_public_events,
+    serialize_uploaded_documents,
 )
+from app.features.claims.serializers import missing_documents as missing_from_documents
 from app.features.garages import garage_summary, get_garage
 from app.features.policies import get_policy_by_number
 from app.schemas import ClaimCreate, ClaimUpdate
 
 CUSTOMER_PHOTO_PREFIX = "/api/customer/claims"
 OPS_PHOTO_PREFIX = "/api/ops/claims"
+
+# Document types a customer may attach as a file. Photos upload separately.
+UPLOADABLE_DOCUMENT_TYPES: tuple[str, ...] = (
+    "RC",
+    "DRIVING_LICENCE",
+    "REPAIR_ESTIMATE",
+    "FIR",
+    "BOTH_KEYS",
+)
+# Closed states accept no new evidence or decisions.
+TERMINAL_STATUSES: frozenset[str] = frozenset(
+    {"APPROVED", "SETTLED", "REJECTED", "REJECT_RECOMMENDED", "AUTO_CLOSED"}
+)
+
+PROCEED_PUBLIC_MESSAGE = "Thanks for confirming. Your claim is now with the claims team."
+WITHDRAW_PUBLIC_MESSAGE = (
+    "You chose not to continue with this claim. It is closed and your no-claim bonus is unaffected."
+)
 
 
 @dataclass(frozen=True)
@@ -141,6 +163,117 @@ def _next_action(
             "Confirm the rejection recommendation. No customer message has been sent.",
         )
     return None, None, None
+
+
+def _policy_facts_from_claim_row(row: sqlite3.Row) -> PolicyFacts:
+    """Build the policy facts from a joined claim row's aliased columns."""
+
+    return PolicyFacts(
+        policy_id=row["policy_id"],
+        policy_no=row["p_policy_no"],
+        idv_inr=row["p_idv_inr"],
+        start_date=date.fromisoformat(row["p_start_date"]),
+        end_date=date.fromisoformat(row["p_end_date"]),
+        first_registration_date=date.fromisoformat(row["p_first_registration_date"]),
+        zero_dep_addon=bool(row["p_zero_dep_addon"]),
+        ncb_percent=row["p_ncb_percent"],
+        base_od_premium_inr=row["p_base_od_premium_inr"],
+    )
+
+
+def _stored_claim_facts(connection: sqlite3.Connection, row: sqlite3.Row) -> ClaimFacts:
+    """Rebuild the engine's view of a stored claim from the database."""
+
+    documents = frozenset(
+        document["document_type"]
+        for document in repository.list_documents(connection, row["claim_id"])
+    )
+    lines = repository.list_estimate_lines(connection, row["claim_id"])
+    return ClaimFacts(
+        claim_id=row["claim_id"],
+        policy=_policy_facts_from_claim_row(row),
+        claim_type=row["claim_type"],
+        incident_date=date.fromisoformat(row["incident_date"]),
+        reported_date=datetime.fromisoformat(row["reported_at"]).date(),
+        garage_network=bool(row["g_network"]) if row["g_network"] is not None else False,
+        documents_submitted=documents,
+        estimate=tuple(
+            EstimateLineFacts(
+                item=line["item"],
+                part_type=line["part_type"],
+                amount_inr=line["amount_paise"] // 100,
+            )
+            for line in lines
+        ),
+        driver_had_valid_licence=bool(row["driver_had_valid_licence"]),
+        alcohol_involved=bool(row["alcohol_involved"]),
+        commercial_use=bool(row["commercial_use"]),
+        cause=row["incident_cause"],
+    )
+
+
+def _apply_evaluation(
+    connection: sqlite3.Connection, row: sqlite3.Row, evaluation: ClaimEvaluation, timestamp: str
+) -> None:
+    """Persist a re-triage: status, action, decision, payout, flags and outbox.
+
+    Used whenever a claim's facts change while it sits in DOCS_PENDING, so the
+    engine — not the upload code — decides the new status. Caller owns the
+    transaction.
+    """
+
+    claim_id = row["claim_id"]
+    owner, action_type, action_text = _next_action(evaluation, row["claim_type"])
+    approved_amount = (
+        evaluation.estimated_payable_inr if evaluation.status == "FAST_TRACK_APPROVED" else None
+    )
+    connection.execute(
+        """
+        UPDATE claims SET status = ?, status_updated_at = ?, reminders_sent = 0,
+            last_reminder_at = NULL, next_action_owner = ?, next_action_type = ?,
+            next_action_text = ?, approved_amount_inr = ?, estimated_payable_inr = ?,
+            ncb_at_stake_inr = ?, decision_rule = ?, decision_reason = ?, updated_at = ?
+        WHERE claim_id = ?
+        """,
+        (
+            evaluation.status,
+            timestamp,
+            owner,
+            action_type,
+            action_text,
+            approved_amount,
+            evaluation.estimated_payable_inr,
+            evaluation.ncb_at_stake_inr,
+            evaluation.decision_rule,
+            evaluation.decision_reason,
+            timestamp,
+            claim_id,
+        ),
+    )
+    replace_evaluation(connection, claim_id, evaluation, timestamp)
+
+
+def _retriage_if_docs_complete(
+    connection: sqlite3.Connection, row: sqlite3.Row, timestamp: str
+) -> bool:
+    """Re-run the engine when a DOCS_PENDING claim's paperwork is complete.
+
+    Returns True when the claim moved on; otherwise the caller refreshes the
+    missing-documents action text.
+    """
+
+    documents = frozenset(
+        document["document_type"]
+        for document in repository.list_documents(connection, row["claim_id"])
+    )
+    if missing_documents(row["claim_type"], documents):
+        return False
+    evaluation = evaluate_claim(
+        _stored_claim_facts(connection, row),
+        load_existing_claims(connection, row["policy_id"], row["claim_id"]),
+    )
+    _apply_evaluation(connection, row, evaluation, timestamp)
+    return True
 
 
 def _resolve_policy(
@@ -289,11 +422,14 @@ def list_customer_claims(connection: sqlite3.Connection, policy_id: str) -> list
 
 def _detail_parts(
     connection: sqlite3.Connection, row: sqlite3.Row, include_internal: bool, prefix: str
-) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+) -> tuple[list[dict], list[dict], list[dict], list[dict], list[dict]]:
     documents = serialize_documents(
         row["claim_type"], repository.list_documents(connection, row["claim_id"])
     )
     estimate = serialize_estimate(repository.list_estimate_lines(connection, row["claim_id"]))
+    uploaded_documents = serialize_uploaded_documents(
+        repository.list_document_files(connection, row["claim_id"]), row["claim_id"], prefix
+    )
     photos = serialize_photos(
         repository.list_photos(connection, row["claim_id"]), row["claim_id"], prefix
     )
@@ -301,7 +437,7 @@ def _detail_parts(
         repository.list_events(connection, row["claim_id"], include_internal),
         include_internal,
     )
-    return documents, estimate, photos, events
+    return documents, estimate, uploaded_documents, photos, events
 
 
 def get_customer_claim(connection: sqlite3.Connection, claim_id: str, policy_id: str) -> dict:
@@ -423,40 +559,24 @@ def add_photos(
             "PHOTOS_UPLOADED",
             public_message=UPLOAD_RECEIVED_PUBLIC_MESSAGE,
         )
-        documents = frozenset(
-            document["document_type"]
-            for document in repository.list_documents(connection, claim_id)
-        )
-        remaining = missing_documents(row["claim_type"], documents)
-        if row["status"] == "DOCS_PENDING" and remaining:
-            owner, action_type, action_text = _documents_action(remaining, row["claim_type"])
-            connection.execute(
-                """
-                UPDATE claims SET next_action_owner = ?, next_action_type = ?,
-                    next_action_text = ?, updated_at = ?
-                WHERE claim_id = ?
-                """,
-                (owner, action_type, action_text, timestamp, claim_id),
-            )
-        elif row["status"] == "DOCS_PENDING":
-            connection.execute(
-                """
-                UPDATE claims SET status = 'MANUAL_REVIEW', status_updated_at = ?,
-                    reminders_sent = 0, last_reminder_at = NULL, next_action_owner = 'ops',
-                    next_action_type = 'review_claim', next_action_text = ?,
-                    decision_rule = 'R3', decision_reason = 'Required documents are complete.',
-                    updated_at = ?
-                WHERE claim_id = ?
-                """,
-                (
-                    "Evidence received. The reviewer will check the theft claim."
-                    if row["claim_type"] == "theft"
-                    else "Photos received. The reviewer will check the damage.",
-                    timestamp,
-                    timestamp,
-                    claim_id,
-                ),
-            )
+        if row["status"] == "DOCS_PENDING":
+            # Paperwork complete: the engine decides what happens next, which
+            # can fast-track the claim or raise the NCB advisory (R6).
+            if not _retriage_if_docs_complete(connection, row, timestamp):
+                documents = frozenset(
+                    document["document_type"]
+                    for document in repository.list_documents(connection, claim_id)
+                )
+                remaining = missing_documents(row["claim_type"], documents)
+                owner, action_type, action_text = _documents_action(remaining, row["claim_type"])
+                connection.execute(
+                    """
+                    UPDATE claims SET next_action_owner = ?, next_action_type = ?,
+                        next_action_text = ?, updated_at = ?
+                    WHERE claim_id = ?
+                    """,
+                    (owner, action_type, action_text, timestamp, claim_id),
+                )
         else:
             connection.execute(
                 "UPDATE claims SET updated_at = ? WHERE claim_id = ?", (timestamp, claim_id)
@@ -493,6 +613,191 @@ def get_photo(
     if photo is None:
         raise NotFoundError("Photo not found.")
     return photo
+
+
+def get_document(
+    connection: sqlite3.Connection, claim_id: str, file_id: str, policy_id: str | None
+) -> sqlite3.Row:
+    """Return document bytes only for a claim the caller may see."""
+
+    claim = repository.get_claim_row(connection, claim_id)
+    if claim is None or (policy_id is not None and claim["policy_id"] != policy_id):
+        raise NotFoundError("Document not found.")
+    document = repository.get_document_file(connection, claim_id, file_id)
+    if document is None:
+        raise NotFoundError("Document not found.")
+    return document
+
+
+def add_document(
+    connection: sqlite3.Connection,
+    claim_id: str,
+    policy_id: str,
+    document_type: str,
+    upload: PendingPhoto,
+    settings: Settings,
+    now: datetime | None = None,
+) -> dict:
+    """Store one required document, then re-triage the claim when it completes."""
+
+    row = repository.get_claim_row(connection, claim_id)
+    if row is None or row["policy_id"] != policy_id:
+        raise NotFoundError("Claim not found.")
+    if document_type not in UPLOADABLE_DOCUMENT_TYPES:
+        raise ValidationError("That document type cannot be uploaded here.")
+    if row["status"] in TERMINAL_STATUSES:
+        raise ConflictError("This claim is closed, so documents can no longer be added.")
+    if len(upload.content) > settings.max_upload_bytes:
+        raise UploadTooLargeError(
+            f"The document must be {size_limit_text(settings.max_upload_bytes)} or smaller."
+        )
+    try:
+        media_type = validate_image(upload.content)
+    except PhotoValidationError as exc:
+        raise ValidationError(str(exc)) from exc
+
+    timestamp = _clean_timestamp(now)
+    file_id = f"DF-{uuid.uuid4().hex[:12]}"
+    with transaction(connection):
+        # One current file per document type: a re-upload replaces the old one.
+        repository.delete_document_files(connection, claim_id, document_type)
+        repository.insert_document_file(
+            connection,
+            file_id,
+            claim_id,
+            document_type,
+            safe_filename(upload.filename),
+            media_type,
+            upload.content,
+            timestamp,
+        )
+        connection.execute(
+            """
+            INSERT INTO claim_documents (claim_id, document_type, source)
+            VALUES (?, ?, 'derived')
+            ON CONFLICT (claim_id, document_type) DO UPDATE SET source = 'derived'
+            """,
+            (claim_id, document_type),
+        )
+        repository.insert_event(
+            connection,
+            claim_id,
+            timestamp,
+            "customer",
+            "DOCUMENT_UPLOADED",
+            public_message=DOCUMENT_RECEIVED_PUBLIC_MESSAGE,
+        )
+        if row["status"] == "DOCS_PENDING":
+            _retriage_or_refresh_action(connection, row, timestamp)
+        else:
+            connection.execute(
+                "UPDATE claims SET updated_at = ? WHERE claim_id = ?", (timestamp, claim_id)
+            )
+
+    refreshed = repository.get_claim_row(connection, claim_id)
+    if refreshed is None:  # pragma: no cover
+        raise NotFoundError("Claim not found after upload.")
+    return {
+        "claim_id": claim_id,
+        "document_type": document_type,
+        "file_id": file_id,
+        "status": refreshed["status"],
+        "status_label": claim_summary(refreshed)["status_label"],
+        "next_action": {
+            "owner": refreshed["next_action_owner"],
+            "type": refreshed["next_action_type"],
+            "text": refreshed["next_action_text"],
+        },
+        "missing_documents": missing_from_documents(
+            refreshed["claim_type"],
+            serialize_documents(
+                refreshed["claim_type"], repository.list_documents(connection, claim_id)
+            ),
+        ),
+        "uploaded_documents": serialize_uploaded_documents(
+            repository.list_document_files(connection, claim_id), claim_id, CUSTOMER_PHOTO_PREFIX
+        ),
+    }
+
+
+def _retriage_or_refresh_action(
+    connection: sqlite3.Connection, row: sqlite3.Row, timestamp: str
+) -> None:
+    """Complete the re-triage, or refresh the action text when docs are short."""
+
+    if _retriage_if_docs_complete(connection, row, timestamp):
+        return
+    documents = frozenset(
+        document["document_type"]
+        for document in repository.list_documents(connection, row["claim_id"])
+    )
+    remaining = missing_documents(row["claim_type"], documents)
+    owner, action_type, action_text = _documents_action(remaining, row["claim_type"])
+    connection.execute(
+        """
+        UPDATE claims SET next_action_owner = ?, next_action_type = ?, next_action_text = ?,
+            updated_at = ?
+        WHERE claim_id = ?
+        """,
+        (owner, action_type, action_text, timestamp, row["claim_id"]),
+    )
+
+
+def record_decision(
+    connection: sqlite3.Connection,
+    claim_id: str,
+    policy_id: str,
+    decision: str,
+    now: datetime | None = None,
+) -> dict:
+    """Apply the customer's answer to the R6 no-claim-bonus advisory.
+
+    ``proceed`` hands the claim to the ops queue; ``withdraw`` closes it with
+    no payout and no effect on the no-claim bonus. The choice is one-shot.
+    """
+
+    row = repository.get_claim_row(connection, claim_id)
+    if row is None or row["policy_id"] != policy_id:
+        raise NotFoundError("Claim not found.")
+    if row["status"] != "CUSTOMER_CONFIRMATION_PENDING":
+        raise ConflictError("This claim is not waiting for your decision.")
+
+    if decision == "proceed":
+        new_status = "MANUAL_REVIEW"
+        public_message = PROCEED_PUBLIC_MESSAGE
+        owner, action_type, action_text = (
+            "ops",
+            "review_claim",
+            "The customer chose to proceed. Review the evidence and decide the next step.",
+        )
+    else:
+        new_status = "AUTO_CLOSED"
+        public_message = WITHDRAW_PUBLIC_MESSAGE
+        owner, action_type, action_text = None, None, None
+
+    timestamp = _clean_timestamp(now)
+    with transaction(connection):
+        connection.execute(
+            """
+            UPDATE claims SET status = ?, status_updated_at = ?, reminders_sent = 0,
+                last_reminder_at = NULL, next_action_owner = ?, next_action_type = ?,
+                next_action_text = ?, ncb_decision = ?, updated_at = ?
+            WHERE claim_id = ?
+            """,
+            (new_status, timestamp, owner, action_type, action_text, decision, timestamp, claim_id),
+        )
+        repository.insert_event(
+            connection,
+            claim_id,
+            timestamp,
+            "customer",
+            "STATUS_CHANGED",
+            from_status="CUSTOMER_CONFIRMATION_PENDING",
+            to_status=new_status,
+            public_message=public_message,
+        )
+
+    return get_customer_claim(connection, claim_id, policy_id)
 
 
 def update_claim(

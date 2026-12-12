@@ -13,6 +13,7 @@ from app.features.automation.repository import (
     list_claim_flags,
     list_outbox,
     load_existing_claims,
+    replace_evaluation,
     store_evaluation,
 )
 from app.features.automation.sla import run_sla
@@ -29,6 +30,7 @@ __all__ = [
     "list_outbox",
     "load_existing_claims",
     "missing_documents",
+    "replace_evaluation",
     "run_sla",
     "store_evaluation",
 ]

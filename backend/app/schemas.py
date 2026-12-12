@@ -165,6 +165,16 @@ class PhotoOut(BaseModel):
     url: str
 
 
+class UploadedDocumentOut(BaseModel):
+    document_type: str
+    label: str
+    filename: str
+    media_type: str
+    size_bytes: int
+    uploaded_at: str
+    url: str
+
+
 class TimelineEventOut(BaseModel):
     event_id: int
     occurred_at: str
@@ -199,8 +209,29 @@ class CustomerClaimDetail(CustomerClaimSummary):
     estimate_lines: list[EstimateLineOut]
     estimated_payable_inr: int | None
     decision_reason: str | None
+    ncb_decision: str | None
+    uploaded_documents: list[UploadedDocumentOut]
     photos: list[PhotoOut]
     timeline: list[TimelineEventOut]
+
+
+class CustomerDecisionRequest(BaseModel):
+    """The customer's answer to the R6 no-claim-bonus advisory."""
+
+    decision: Literal["proceed", "withdraw"]
+
+
+class DocumentUploadResponse(BaseModel):
+    """The claim state after one document upload, including the re-triage."""
+
+    claim_id: str
+    document_type: str
+    file_id: str
+    status: str
+    status_label: str
+    next_action: NextActionOut
+    missing_documents: list[str]
+    uploaded_documents: list[UploadedDocumentOut]
 
 
 class FiledClaimResponse(BaseModel):
@@ -309,8 +340,10 @@ class OpsClaimDetail(BaseModel):
     ncb_at_stake_inr: int | None
     decision_rule: str | None
     decision_reason: str | None
+    ncb_decision: str | None
     flags: list[ClaimFlagOut]
     notifications: list[OutboxOut]
+    uploaded_documents: list[UploadedDocumentOut]
     photos: list[PhotoOut]
     timeline: list[TimelineEventOut]
     created_at: str

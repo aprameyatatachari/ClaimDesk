@@ -124,6 +124,25 @@ def serialize_photos(rows: list[sqlite3.Row], claim_id: str, url_prefix: str) ->
     ]
 
 
+def serialize_uploaded_documents(
+    rows: list[sqlite3.Row], claim_id: str, url_prefix: str
+) -> list[dict]:
+    """Build uploaded document metadata with a claim-scoped URL."""
+
+    return [
+        {
+            "document_type": row["document_type"],
+            "label": DOCUMENT_LABELS.get(row["document_type"], row["document_type"]),
+            "filename": row["filename"],
+            "media_type": row["media_type"],
+            "size_bytes": row["size_bytes"],
+            "uploaded_at": row["uploaded_at"],
+            "url": f"{url_prefix}/{claim_id}/documents/{row['file_id']}",
+        }
+        for row in rows
+    ]
+
+
 def serialize_events(rows: list[sqlite3.Row], include_internal: bool) -> list[dict]:
     """Build timeline rows, hiding ops-only notes from customer responses."""
 
@@ -182,6 +201,7 @@ def customer_detail(
     row: sqlite3.Row,
     documents: list[dict],
     estimate_lines: list[dict],
+    uploaded_documents: list[dict],
     photos: list[dict],
     timeline: list[dict],
 ) -> dict:
@@ -196,6 +216,8 @@ def customer_detail(
         "estimate_lines": estimate_lines,
         "estimated_payable_inr": row["estimated_payable_inr"],
         "decision_reason": row["decision_reason"],
+        "ncb_decision": row["ncb_decision"],
+        "uploaded_documents": uploaded_documents,
         "photos": photos,
         "timeline": timeline,
     }
@@ -243,6 +265,7 @@ def ops_detail(
     row: sqlite3.Row,
     documents: list[dict],
     estimate_lines: list[dict],
+    uploaded_documents: list[dict],
     photos: list[dict],
     timeline: list[dict],
     flags: list[dict],
@@ -278,8 +301,10 @@ def ops_detail(
         "ncb_at_stake_inr": row["ncb_at_stake_inr"],
         "decision_rule": row["decision_rule"],
         "decision_reason": row["decision_reason"],
+        "ncb_decision": row["ncb_decision"],
         "flags": flags,
         "notifications": notifications,
+        "uploaded_documents": uploaded_documents,
         "photos": photos,
         "timeline": timeline,
         "created_at": row["created_at"],
