@@ -1,6 +1,6 @@
 # ClaimDesk
 
-A two-screen motor-claim demo for SureDrive: a mobile-first **customer app**, an internal **ops console**, and one shared FastAPI + SQLite backend. Level 1 only — a human makes every decision, and the product shows its work.
+A two-screen motor-claim demo for SureDrive: a mobile-first **customer app**, an internal **ops console**, and one shared FastAPI + SQLite backend. The Level 1 flows are in place, and the Level 2 rules engine triages every newly filed claim; a human still reviews anything the engine does not fast-track.
 
 - Customer app: <http://localhost:3000>
 - Ops console: <http://localhost:3001>
@@ -97,7 +97,7 @@ The 13 seed claims keep their supplied IDs, statuses, dates and `approved_amount
 3. Review form: change status, set the next action owner/type/text, add a public message, add an internal note. One save creates one `STATUS_CHANGED`/`ACTION_UPDATED`/`MESSAGE_ADDED`/`INTERNAL_NOTE` event; changing status resets reminder counters and sends a default public message when none is given.
 4. Reset demo (confirmation dialog): restores the 13 seed claims and deletes claims, photos, events and sessions created since. Only available when `DEMO_MODE=true`.
 
-New claims always start in `MANUAL_REVIEW` with an ops next action to review. Status only moves when a human moves it; there is no rules engine, SLA, reminder sender, payout/depreciation math or triage.
+New claims are triaged on filing: the rules engine checks documents, computes flags and the estimated payout, and stores the status, next action, flags and customer notifications in the same transaction. After that, status only moves when a human moves it. There is no SLA job or reminder sender yet.
 
 ## API
 
@@ -198,7 +198,7 @@ curl http://localhost:8000/api/config
 }
 ```
 
-`PHOTOS` in `documents_submitted` is ignored: photos become a derived document only when real files are uploaded. `FiledClaim` returns `claim_id`, `status`, `status_label`, `next_action`, `policy_no`, `garage`, `created_at`; the status is always `MANUAL_REVIEW`. For theft claims `garage` is `null` and any supplied `garage_id` is discarded, because a stolen vehicle has no repairing garage. `ClaimStatusLookup` returns `claim_id`, `claim_type`, `claim_type_label`, `status`, `status_label`, `status_updated_at`, `next_action`, `timeline` (public events without `internal_note`), `created_at` and `updated_at`.
+`PHOTOS` in `documents_submitted` counts as a submitted B1 document; real uploads also count. `FiledClaim` returns `claim_id`, `status`, `flags`, `estimated_payable_inr`, `missing_documents`, `notifications`, `status_label`, `next_action`, `policy_no`, `garage`, `created_at`. The engine picks `FAST_TRACK_APPROVED`, `DOCS_PENDING`, `MANUAL_REVIEW`, `SENIOR_REVIEW`, `CUSTOMER_CONFIRMATION_PENDING` or `REJECT_RECOMMENDED`; a rejection is a recommendation for ops and never sends the customer a rejection message. `notifications` lists the outbox templates queued with the claim. For theft claims `garage` is `null` and any supplied `garage_id` is discarded, because a stolen vehicle has no repairing garage. `ClaimStatusLookup` returns `claim_id`, `claim_type`, `claim_type_label`, `status`, `status_label`, `status_updated_at`, `next_action`, `timeline` (public events without `internal_note`), `created_at` and `updated_at`.
 
 ```bash
 # 1. Verify the policy and keep the session cookie.
@@ -228,7 +228,7 @@ curl -b cookies.txt http://localhost:8000/api/customer/claims
 curl http://localhost:8000/api/claims/CL-0201/status
 ```
 
-`PhotoUploadResponse` returns `claim_id`, `status`, `status_label`, `next_action`, `photos`. Photo rules: JPEG/PNG/WebP only, 5 MB per file, at most 10 per claim, maximum 5 files per request, and every file must actually decode.
+`PhotoUploadResponse` returns `claim_id`, `status`, `status_label`, `next_action`, `photos`. An upload re-checks the B1 document checklist: while documents are still missing the claim stays `DOCS_PENDING` with an updated customer action; once complete it moves to `MANUAL_REVIEW` for ops. Photo rules: JPEG/PNG/WebP only, 5 MB per file, at most 10 per claim, maximum 5 files per request, and every file must actually decode.
 
 ### Ops
 
@@ -304,7 +304,7 @@ Copy `.env.example` to `.env` and change what you need. Docker Compose reads it;
 ## Checks
 
 ```bash
-cd backend && uv run pytest                 # 30 tests
+cd backend && uv run pytest                 # 68 tests
 cd backend && uv run ruff check app tests
 cd backend && uv run ruff format --check app tests
 
@@ -312,15 +312,15 @@ cd customer && npm run lint && npm test && npm run build
 cd ops && npm run lint && npm test && npm run build
 ```
 
-The backend suite covers seeding/reset, queue filters and ordering, session scoping, filing (both request shapes), duplicate IDs, photo validation and serving, timeline visibility, and PATCH behaviour. Frontend tests cover filing validation/payload conversion and the ops PATCH builder.
+The backend suite covers seeding/reset, queue filters and ordering, session scoping, filing (both request shapes), duplicate IDs, photo validation and serving, timeline visibility, PATCH behaviour, the pricing math, the B1/B2/B3 rules, and the seven supplied practice claims end to end. Frontend tests cover filing validation/payload conversion and the ops PATCH builder.
 
-## Level 1 scope and the Level 2 cut
+## Scope: Level 1 flows plus Level 2 phases 1–3
 
-Built: two apps, one backend, SQLite persistence, the 13 supplied claims, policy+registration session, filing, photo upload with validation, derived documents, public timeline, internal notes, manual status/next-action updates, audit events, queue search/filter/sort, demo reset.
+Built: two apps, one backend, SQLite persistence, the 13 supplied claims, policy+registration session, filing, photo upload with validation, derived documents, public timeline, internal notes, manual status/next-action updates, audit events, queue search/filter/sort, demo reset. The Level 2 rules engine adds B1 document checks, B2 flags, B3 triage, depreciation/IDV/NCB payout math, persisted flags and a notification outbox, all applied to newly filed claims in one transaction.
 
-Deliberately not built (Level 2+): rules engine and decision automation, SLA tracking and reminders, notification delivery/outbox, payout, depreciation, document comparison, triage scoring, claim assignment, reporting, auth/roles beyond the demo session. The API leaves room for those additions but the Level 1 product never decides anything for the user.
+Deliberately not built yet (Level 2 phases 4+): the SLA cron job and reminders, notification delivery, automation fields in the customer/ops screens, claim assignment, reporting, and auth/roles beyond the demo session.
 
-Because Level 1 does not automate decisions or payouts, the supplied `check_practice.py` practice checker is **expected to fail**. That is by design, not a regression.
+The supplied `check_practice.py` also calls `POST /api/admin/run-sla`, which belongs to phase 4. The filing portion of the contract now matches the supplied practice expectations; the checker itself will still fail on that missing endpoint until phase 4 lands.
 
 ## Repository layout
 
@@ -333,6 +333,7 @@ backend/
     schemas.py         # every request/response model
     features/
       admin/           # demo reset
+      automation/      # Level 2 rules: pricing, flags, triage, outbox
       claims/          # filing, photos, queue, serializers, PATCH events
       policies/        # policy and garage lookups
       sessions/        # cookie session lifecycle
