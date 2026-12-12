@@ -1,0 +1,52 @@
+name: claimdesk
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DEMO_MODE: ${DEMO_MODE:-true}
+      DEMO_TODAY: ${DEMO_TODAY:-2026-12-12}
+      SESSION_TTL_MINUTES: ${SESSION_TTL_MINUTES:-240}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-5242880}
+      MAX_PHOTOS_PER_CLAIM: ${MAX_PHOTOS_PER_CLAIM:-10}
+      MAX_FILES_PER_UPLOAD: ${MAX_FILES_PER_UPLOAD:-5}
+      TZ: ${TZ:-Asia/Kolkata}
+    volumes:
+      - claimdesk-var:/srv/backend/var
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  customer:
+    build:
+      context: ./customer
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  ops:
+    build:
+      context: ./ops
+    ports:
+      - "3001:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  claimdesk-var:
