@@ -85,7 +85,7 @@ The 13 seed claims keep their supplied IDs, statuses, dates and `approved_amount
 
 1. Verify policy number + registration (demo shortcut fills MP-1001 / KA-01-AB-1234), or check any claim by its reference without the policy.
 2. See every claim on that policy, newest first, with status, next step, garage estimate and photo count.
-3. File a claim: type, incident date, what happened, garage, repair-estimate lines, document checklist, optional photos, declarations. The gross estimate is the sum of lines and is clearly labelled as the garage's estimate, not the approved amount. Theft claims skip the garage and estimate steps because the vehicle is missing.
+3. File a claim: type, incident date, what happened, garage, document checklist, optional photos, declarations. The repair-estimate lines only appear once `Repair estimate` is ticked in the checklist; the gross estimate is the sum of lines and is clearly labelled as the garage's estimate, not the approved amount. Theft claims skip the garage and estimate steps because the vehicle is missing.
 4. Open a claim: public timeline (internal notes never appear), damage photo gallery, add photos later with retry after a failed upload, document checklist, estimate table, policy/garage/record details.
 5. Check a claim by reference: status, next action and public timeline only — no policyholder, vehicle, photo, description or internal data. Theft filers are prompted to upload CCTV, dashcam or doorbell screenshots showing the vehicle being taken.
 6. Refresh on focus and via a manual button; no websockets, so the demo is honest about when data was last read.

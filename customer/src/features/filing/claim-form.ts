@@ -52,6 +52,11 @@ export function estimateTotalInr(lines: EstimateDraftLine[]): number {
   }, 0)
 }
 
+/** The estimate is only relevant when the customer can share a repair estimate. */
+export function showsRepairEstimate(draft: ClaimDraft): boolean {
+  return draft.claimType !== "theft" && draft.documents.includes("REPAIR_ESTIMATE")
+}
+
 export interface DraftValidation {
   incidentDate?: string
   description?: string
@@ -77,7 +82,7 @@ export function validateDraft(draft: ClaimDraft, latestDate: string): DraftValid
     errors.garageId = "Choose the garage handling the repair."
   }
 
-  if (draft.claimType === "theft") {
+  if (!showsRepairEstimate(draft)) {
     return errors
   }
 
@@ -106,14 +111,14 @@ export function draftToPayload(draft: ClaimDraft): ClaimCreateRequest {
       cause: null,
     },
     documents_submitted: draft.documents.filter((document) => document !== "PHOTOS"),
-    estimate: isTheft
-      ? []
-      : draft.estimate
+    estimate: showsRepairEstimate(draft)
+      ? draft.estimate
           .filter((line) => line.item.trim() && line.amount.trim())
           .map((line) => ({
             item: line.item.trim(),
             part_type: line.partType,
             amount_inr: Math.max(0, Math.round(Number(line.amount))),
-          })),
+          }))
+      : [],
   }
 }
