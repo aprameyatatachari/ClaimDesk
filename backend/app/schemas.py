@@ -208,6 +208,7 @@ class CustomerClaimDetail(CustomerClaimSummary):
     missing_documents: list[str]
     estimate_lines: list[EstimateLineOut]
     estimated_payable_inr: int | None
+    ncb_at_stake_inr: int | None
     decision_reason: str | None
     ncb_decision: str | None
     uploaded_documents: list[UploadedDocumentOut]

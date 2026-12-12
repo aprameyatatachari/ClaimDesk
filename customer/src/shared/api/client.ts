@@ -4,6 +4,7 @@ import type {
   ClaimStatusLookup,
   ClaimSummary,
   ClaimUpdateRequest,
+  DocumentUploadResult,
   FiledClaim,
   Garage,
   OpsClaimDetail,
@@ -120,6 +121,23 @@ export const api = {
     return request<PhotoUploadResult>(
       `/api/customer/claims/${encodeURIComponent(claimId)}/photos`,
       { method: "POST", body },
+    )
+  },
+
+  uploadDocument(claimId: string, documentType: string, file: File) {
+    const body = new FormData()
+    body.append("document_type", documentType)
+    body.append("file", file)
+    return request<DocumentUploadResult>(
+      `/api/customer/claims/${encodeURIComponent(claimId)}/documents`,
+      { method: "POST", body },
+    )
+  },
+
+  recordDecision(claimId: string, decision: "proceed" | "withdraw") {
+    return request<ClaimDetail>(
+      `/api/customer/claims/${encodeURIComponent(claimId)}/decision`,
+      jsonBody({ decision }),
     )
   },
 

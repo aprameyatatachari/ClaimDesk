@@ -272,6 +272,7 @@ def customer_detail(
         "missing_documents": missing_documents(row["claim_type"], documents),
         "estimate_lines": estimate_lines,
         "estimated_payable_inr": row["estimated_payable_inr"],
+        "ncb_at_stake_inr": row["ncb_at_stake_inr"],
         "decision_reason": row["decision_reason"],
         "ncb_decision": row["ncb_decision"],
         "uploaded_documents": uploaded_documents,

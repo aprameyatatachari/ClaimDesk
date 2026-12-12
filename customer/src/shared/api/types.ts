@@ -75,6 +75,16 @@ export interface Photo {
   url: string
 }
 
+export interface UploadedDocument {
+  document_type: string
+  label: string
+  filename: string
+  media_type: string
+  size_bytes: number
+  uploaded_at: string
+  url: string
+}
+
 export interface TimelineEvent {
   event_id: number
   occurred_at: string
@@ -108,7 +118,10 @@ export interface ClaimDetail extends ClaimSummary {
   missing_documents: string[]
   estimate_lines: EstimateLine[]
   estimated_payable_inr: number | null
+  ncb_at_stake_inr: number | null
   decision_reason: string | null
+  ncb_decision: "proceed" | "withdraw" | null
+  uploaded_documents: UploadedDocument[]
   photos: Photo[]
   timeline: TimelineEvent[]
 }
@@ -129,6 +142,17 @@ export interface PhotoUploadResult {
   status_label: string
   next_action: NextAction
   photos: Photo[]
+}
+
+export interface DocumentUploadResult {
+  claim_id: string
+  document_type: string
+  file_id: string
+  status: ClaimStatus
+  status_label: string
+  next_action: NextAction
+  missing_documents: string[]
+  uploaded_documents: UploadedDocument[]
 }
 
 export interface ClaimCreateRequest {

@@ -34,12 +34,26 @@ import { PageLoading } from "@/shared/components/PageLoading"
 import { StatusBadge } from "@/shared/components/StatusBadge"
 import { useSession } from "@/features/session/use-session"
 import { PhotoPicker } from "@/features/filing/PhotoPicker"
+import {
+  DocumentUploadSection,
+  UPLOADABLE_DOCUMENT_TYPES,
+} from "@/features/tracker/DocumentUploadSection"
+import { NcbDecisionCard } from "@/features/tracker/NcbDecisionCard"
 import { Timeline } from "@/features/tracker/Timeline"
 
 interface FiledLocationState {
   justFiled?: boolean
   uploadWarning?: string | null
 }
+
+/** Closed states: no more uploads or decisions are possible. */
+const TERMINAL_STATUSES = new Set([
+  "APPROVED",
+  "SETTLED",
+  "REJECTED",
+  "REJECT_RECOMMENDED",
+  "AUTO_CLOSED",
+])
 
 export function ClaimDetailPage() {
   const { claimId = "" } = useParams()
@@ -80,12 +94,24 @@ export function ClaimDetailPage() {
 
   const detail = claim.data
   const isTheft = detail.claim_type === "theft"
+  const isTerminal = TERMINAL_STATUSES.has(detail.status)
   const actionTarget =
     detail.next_action.type === "upload_photos"
       ? "#photos"
       : detail.next_action.type === "provide_documents"
         ? "#documents"
-        : null
+        : detail.next_action.type === "confirm_ncb"
+          ? "#decision"
+          : null
+  const showDecisionCard =
+    detail.status === "CUSTOMER_CONFIRMATION_PENDING" || detail.ncb_decision !== null
+  const uploadableMissing = detail.missing_documents.filter((documentType) =>
+    UPLOADABLE_DOCUMENT_TYPES.has(documentType),
+  )
+  // Documents with no upload path yet (photos have their own section).
+  const unexplainedMissing = detail.missing_documents.filter(
+    (documentType) => !UPLOADABLE_DOCUMENT_TYPES.has(documentType) && documentType !== "PHOTOS",
+  )
 
   return (
     <div className="space-y-6">
@@ -175,6 +201,16 @@ export function ClaimDetailPage() {
         isTheft={isTheft}
       />
 
+      {showDecisionCard ? (
+        <NcbDecisionCard
+          claimId={detail.claim_id}
+          estimatedPayableInr={detail.estimated_payable_inr}
+          ncbAtStakeInr={detail.ncb_at_stake_inr}
+          decided={detail.ncb_decision}
+          onDecided={claim.reload}
+        />
+      ) : null}
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
         <div className="space-y-5">
           <Card>
@@ -259,12 +295,25 @@ export function ClaimDetailPage() {
                   </li>
                 ))}
               </ul>
-              {detail.documents.some((document) => document.required && !document.submitted) ? (
+              {unexplainedMissing.length > 0 ? (
                 <p className="mt-4 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-xs leading-relaxed text-warning">
                   <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                   Some required documents are missing. The claims team will tell you how to send
                   them.
                 </p>
+              ) : null}
+              {!isTerminal && config.data &&
+              (uploadableMissing.length > 0 || detail.uploaded_documents.length > 0) ? (
+                <div className="mt-4 border-t border-border pt-4">
+                  <DocumentUploadSection
+                    claimId={detail.claim_id}
+                    documents={detail.documents}
+                    missingDocuments={detail.missing_documents}
+                    uploadedDocuments={detail.uploaded_documents}
+                    maxBytes={config.data.max_upload_bytes}
+                    onUploaded={claim.reload}
+                  />
+                </div>
               ) : null}
             </CardContent>
           </Card>
@@ -509,7 +558,9 @@ function NextActionCard({
                 ? isTheft
                   ? "Add CCTV evidence"
                   : "Add photos"
-                : "Check documents"}
+                : actionTarget === "#decision"
+                  ? "Review decision"
+                  : "Check documents"}
             </a>
           </Button>
         ) : null}
