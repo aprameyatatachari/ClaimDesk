@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 from fastapi.testclient import TestClient
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def claim_payload(**overrides: object) -> dict:
@@ -127,9 +122,29 @@ def test_filing_from_a_session_creates_a_manual_review_claim(
 def test_filing_without_a_session_uses_the_official_contract_shape(
     client: TestClient,
 ) -> None:
-    practice = json.loads(
-        (REPO_ROOT / "docs" / "data" / "practice_claims.json").read_text(encoding="utf-8")
-    )["claims"][0]
+    # The first practice claim from the supplied contract, kept literal so the
+    # test does not depend on untracked kit files.
+    practice = {
+        "claim_id": "PC-1",
+        "policy_no": "MP-1006",
+        "claim_type": "accident",
+        "incident_date": "2026-12-01",
+        "reported_at": "2026-12-01T20:00:00",
+        "garage_id": "G-01",
+        "description": "Reversed into a pole; rear bumper cracked.",
+        "declarations": {
+            "driver_had_valid_licence": True,
+            "alcohol_involved": False,
+            "commercial_use": False,
+            "cause": "collision",
+        },
+        "documents_submitted": ["RC", "DRIVING_LICENCE", "REPAIR_ESTIMATE", "PHOTOS"],
+        "estimate": [
+            {"item": "Rear bumper", "part_type": "plastic", "amount_inr": 7000},
+            {"item": "Paint", "part_type": "paint", "amount_inr": 3000},
+            {"item": "Labour", "part_type": "labour", "amount_inr": 2000},
+        ],
+    }
 
     response = client.post("/api/claims", json=practice)
 
