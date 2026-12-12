@@ -325,6 +325,23 @@ export function ClaimDetailPage() {
                     : "No estimate has been recorded yet. The garage can share one with the claims team."}
                 </p>
               )}
+              {detail.estimated_payable_inr !== null ? (
+                <div className="mt-4 rounded-lg bg-success-soft px-3.5 py-3">
+                  <p className="flex items-baseline justify-between gap-3">
+                    <span className="text-xs font-medium text-success/90">
+                      Estimated payout
+                    </span>
+                    <span className="text-base font-semibold text-success tabular-nums">
+                      {formatInr(detail.estimated_payable_inr)}
+                    </span>
+                  </p>
+                  {detail.decision_reason ? (
+                    <p className="mt-1 text-xs leading-relaxed text-success/90">
+                      {detail.decision_reason}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 

@@ -105,7 +105,10 @@ export interface ClaimDetail extends ClaimSummary {
   description: string
   policy: Policy
   documents: DocumentStatus[]
+  missing_documents: string[]
   estimate_lines: EstimateLine[]
+  estimated_payable_inr: number | null
+  decision_reason: string | null
   photos: Photo[]
   timeline: TimelineEvent[]
 }
