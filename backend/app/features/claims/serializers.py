@@ -194,6 +194,8 @@ def customer_detail(
         "documents": documents,
         "missing_documents": missing_documents(row["claim_type"], documents),
         "estimate_lines": estimate_lines,
+        "estimated_payable_inr": row["estimated_payable_inr"],
+        "decision_reason": row["decision_reason"],
         "photos": photos,
         "timeline": timeline,
     }
@@ -243,6 +245,8 @@ def ops_detail(
     estimate_lines: list[dict],
     photos: list[dict],
     timeline: list[dict],
+    flags: list[dict],
+    notifications: list[dict],
 ) -> dict:
     """Build the full claim record for the reviewer, including internal notes."""
 
@@ -270,6 +274,12 @@ def ops_detail(
         "estimate_lines": estimate_lines,
         "garage_repair_estimate_inr": paise_to_inr(row["estimate_paise"]),
         "approved_amount_inr": row["approved_amount_inr"],
+        "estimated_payable_inr": row["estimated_payable_inr"],
+        "ncb_at_stake_inr": row["ncb_at_stake_inr"],
+        "decision_rule": row["decision_rule"],
+        "decision_reason": row["decision_reason"],
+        "flags": flags,
+        "notifications": notifications,
         "photos": photos,
         "timeline": timeline,
         "created_at": row["created_at"],

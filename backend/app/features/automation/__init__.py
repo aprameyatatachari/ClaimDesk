@@ -9,7 +9,13 @@ from app.features.automation.models import (
     NotificationDraft,
     PolicyFacts,
 )
-from app.features.automation.repository import load_existing_claims, store_evaluation
+from app.features.automation.repository import (
+    list_claim_flags,
+    list_outbox,
+    load_existing_claims,
+    store_evaluation,
+)
+from app.features.automation.sla import run_sla
 
 __all__ = [
     "ClaimEvaluation",
@@ -19,7 +25,10 @@ __all__ = [
     "NotificationDraft",
     "PolicyFacts",
     "evaluate_claim",
+    "list_claim_flags",
+    "list_outbox",
     "load_existing_claims",
     "missing_documents",
+    "run_sla",
     "store_evaluation",
 ]
