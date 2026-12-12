@@ -1,0 +1,228 @@
+"""Turn database rows into the API's explicit response shapes."""
+
+from __future__ import annotations
+
+import sqlite3
+
+from app.domain import (
+    CLAIM_TYPE_LABELS,
+    DOCUMENT_LABELS,
+    DOCUMENT_TYPES,
+    PART_TYPE_LABELS,
+    REQUIRED_DOCUMENTS,
+    status_label,
+)
+
+
+def paise_to_inr(amount_paise: int) -> int:
+    """Convert stored paise to whole rupees for the API contract."""
+
+    return int(amount_paise) // 100
+
+
+def next_action(row: sqlite3.Row) -> dict:
+    """Build the next-action object from a claim row."""
+
+    return {
+        "owner": row["next_action_owner"],
+        "type": row["next_action_type"],
+        "text": row["next_action_text"],
+    }
+
+
+def policy_summary_from_claim(row: sqlite3.Row) -> dict:
+    """Build a policy summary from the aliased claim query."""
+
+    return {
+        "policy_no": row["p_policy_no"],
+        "holder_first_name": row["p_holder_first_name"],
+        "city": row["p_city"],
+        "make_model": row["p_make_model"],
+        "reg_no": row["p_reg_no"],
+        "first_registration_date": row["p_first_registration_date"],
+        "idv_inr": row["p_idv_inr"],
+        "start_date": row["p_start_date"],
+        "end_date": row["p_end_date"],
+        "zero_dep_addon": bool(row["p_zero_dep_addon"]),
+        "ncb_percent": row["p_ncb_percent"],
+    }
+
+
+def garage_summary_from_claim(row: sqlite3.Row) -> dict:
+    """Build a garage summary from the aliased claim query."""
+
+    return {
+        "garage_id": row["garage_id"],
+        "name": row["g_name"],
+        "city": row["g_city"],
+        "network": bool(row["g_network"]),
+    }
+
+
+def serialize_estimate(lines: list[sqlite3.Row]) -> list[dict]:
+    """Match each stored line with its display label and rupee amount."""
+
+    return [
+        {
+            "item": line["item"],
+            "part_type": line["part_type"],
+            "part_type_label": PART_TYPE_LABELS.get(line["part_type"], line["part_type"].title()),
+            "amount_inr": paise_to_inr(line["amount_paise"]),
+        }
+        for line in lines
+    ]
+
+
+def serialize_documents(claim_type: str, rows: list[sqlite3.Row]) -> list[dict]:
+    """Merge required guidance with the documents recorded for the claim."""
+
+    recorded = {row["document_type"]: row["source"] for row in rows}
+    required = set(REQUIRED_DOCUMENTS.get(claim_type, ()))
+    ordered = [
+        document_type
+        for document_type in DOCUMENT_TYPES
+        if document_type in required or document_type in recorded
+    ]
+    return [
+        {
+            "document_type": document_type,
+            "label": DOCUMENT_LABELS[document_type],
+            "source": recorded.get(document_type, ""),
+            "submitted": document_type in recorded,
+            "required": document_type in required,
+        }
+        for document_type in ordered
+    ]
+
+
+def serialize_photos(rows: list[sqlite3.Row], claim_id: str, url_prefix: str) -> list[dict]:
+    """Build photo metadata with a claim-scoped URL."""
+
+    return [
+        {
+            "photo_id": row["photo_id"],
+            "filename": row["filename"],
+            "media_type": row["media_type"],
+            "size_bytes": row["size_bytes"],
+            "uploaded_at": row["uploaded_at"],
+            "url": f"{url_prefix}/{claim_id}/photos/{row['photo_id']}",
+        }
+        for row in rows
+    ]
+
+
+def serialize_events(rows: list[sqlite3.Row], include_internal: bool) -> list[dict]:
+    """Build timeline rows, hiding ops-only notes from customer responses."""
+
+    return [
+        {
+            "event_id": row["event_id"],
+            "occurred_at": row["occurred_at"],
+            "actor": row["actor"],
+            "event_type": row["event_type"],
+            "from_status": row["from_status"],
+            "to_status": row["to_status"],
+            "public_message": row["public_message"],
+            "internal_note": row["internal_note"] if include_internal else None,
+        }
+        for row in rows
+    ]
+
+
+def claim_summary(row: sqlite3.Row) -> dict:
+    """Build the shared claim summary used by both lists and details."""
+
+    return {
+        "claim_id": row["claim_id"],
+        "claim_type": row["claim_type"],
+        "claim_type_label": CLAIM_TYPE_LABELS.get(row["claim_type"], row["claim_type"].title()),
+        "incident_date": row["incident_date"],
+        "status": row["status"],
+        "status_label": status_label(row["status"]),
+        "next_action": next_action(row),
+        "garage": garage_summary_from_claim(row),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "photo_count": row["photo_count"],
+        "garage_repair_estimate_inr": paise_to_inr(row["estimate_paise"]),
+    }
+
+
+def customer_detail(
+    row: sqlite3.Row,
+    documents: list[dict],
+    estimate_lines: list[dict],
+    photos: list[dict],
+    timeline: list[dict],
+) -> dict:
+    """Build the full public claim projection for the customer app."""
+
+    return {
+        **claim_summary(row),
+        "description": row["description"],
+        "policy": policy_summary_from_claim(row),
+        "documents": documents,
+        "estimate_lines": estimate_lines,
+        "photos": photos,
+        "timeline": timeline,
+    }
+
+
+def ops_queue_row(row: sqlite3.Row) -> dict:
+    """Build one row of the ops queue."""
+
+    return {
+        "claim_id": row["claim_id"],
+        "policy_no": row["p_policy_no"],
+        "holder_first_name": row["p_holder_first_name"],
+        "make_model": row["p_make_model"],
+        "reg_no": row["p_reg_no"],
+        "claim_type": row["claim_type"],
+        "claim_type_label": CLAIM_TYPE_LABELS.get(row["claim_type"], row["claim_type"].title()),
+        "status": row["status"],
+        "status_label": status_label(row["status"]),
+        "next_action": next_action(row),
+        "garage_name": row["g_name"],
+        "submitted_at": row["created_at"],
+        "photo_count": row["photo_count"],
+        "garage_repair_estimate_inr": paise_to_inr(row["estimate_paise"]),
+    }
+
+
+def ops_detail(
+    row: sqlite3.Row,
+    documents: list[dict],
+    estimate_lines: list[dict],
+    photos: list[dict],
+    timeline: list[dict],
+) -> dict:
+    """Build the full claim record for the reviewer, including internal notes."""
+
+    return {
+        "claim_id": row["claim_id"],
+        "policy": policy_summary_from_claim(row),
+        "garage": garage_summary_from_claim(row),
+        "claim_type": row["claim_type"],
+        "claim_type_label": CLAIM_TYPE_LABELS.get(row["claim_type"], row["claim_type"].title()),
+        "incident_date": row["incident_date"],
+        "reported_at": row["reported_at"],
+        "description": row["description"],
+        "status": row["status"],
+        "status_label": status_label(row["status"]),
+        "status_updated_at": row["status_updated_at"],
+        "next_action": next_action(row),
+        "declarations": {
+            "driver_had_valid_licence": bool(row["driver_had_valid_licence"]),
+            "alcohol_involved": bool(row["alcohol_involved"]),
+            "commercial_use": bool(row["commercial_use"]),
+            "cause": row["incident_cause"],
+        },
+        "documents": documents,
+        "estimate_lines": estimate_lines,
+        "garage_repair_estimate_inr": paise_to_inr(row["estimate_paise"]),
+        "approved_amount_inr": row["approved_amount_inr"],
+        "photos": photos,
+        "timeline": timeline,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
