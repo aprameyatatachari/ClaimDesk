@@ -5,6 +5,7 @@ import {
   emptyDraft,
   estimateTotalInr,
   newEstimateLine,
+  showsRepairEstimate,
   validateDraft,
   type ClaimDraft,
 } from "@/features/filing/claim-form"
@@ -17,7 +18,7 @@ function completeDraft(overrides: Partial<ClaimDraft> = {}): ClaimDraft {
     incidentDate: "2026-12-01",
     description: "Rear bumper dented while parked outside the office.",
     garageId: "GAR-001",
-    documents: ["RC"],
+    documents: ["RC", "REPAIR_ESTIMATE"],
     estimate: [{ ...newEstimateLine("metal"), item: "Rear bumper", amount: "14500" }],
     ...overrides,
   }
@@ -75,10 +76,32 @@ describe("validateDraft", () => {
     expect(validateDraft(itemOnly, TODAY).estimate).toBeDefined()
   })
 
+  it("accepts partial estimate lines when REPAIR_ESTIMATE is not ticked", () => {
+    const amountOnly = completeDraft({
+      documents: ["RC"],
+      estimate: [{ ...newEstimateLine(), item: "", amount: "5000" }],
+    })
+    expect(validateDraft(amountOnly, TODAY)).toEqual({})
+  })
+
   it("ignores a completely blank estimate line", () => {
     const draft = completeDraft()
     draft.estimate.push(newEstimateLine())
     expect(validateDraft(draft, TODAY).estimate).toBeUndefined()
+  })
+})
+
+describe("showsRepairEstimate", () => {
+  it("shows the estimate when REPAIR_ESTIMATE is ticked", () => {
+    expect(showsRepairEstimate(completeDraft())).toBe(true)
+  })
+
+  it("hides the estimate when REPAIR_ESTIMATE is not ticked", () => {
+    expect(showsRepairEstimate(completeDraft({ documents: ["RC"] }))).toBe(false)
+  })
+
+  it("hides the estimate for a theft claim", () => {
+    expect(showsRepairEstimate(completeDraft({ claimType: "theft" }))).toBe(false)
   })
 })
 
@@ -112,7 +135,7 @@ describe("draftToPayload", () => {
         commercial_use: false,
         cause: null,
       },
-      documents_submitted: ["RC"],
+      documents_submitted: ["RC", "REPAIR_ESTIMATE"],
       estimate: [{ item: "Rear bumper", part_type: "metal", amount_inr: 14500 }],
     })
   })
@@ -136,6 +159,11 @@ describe("draftToPayload", () => {
   it("trims the description", () => {
     const payload = draftToPayload(completeDraft({ description: "  Dented boot lid.  " }))
     expect(payload.description).toBe("Dented boot lid.")
+  })
+
+  it("does not send an estimate when REPAIR_ESTIMATE is not ticked", () => {
+    const payload = draftToPayload(completeDraft({ documents: ["RC"] }))
+    expect(payload.estimate).toEqual([])
   })
 
   it("sends neither a garage nor an estimate for theft", () => {

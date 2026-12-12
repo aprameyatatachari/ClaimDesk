@@ -15,7 +15,7 @@ import {
 } from "lucide-react"
 
 import { api, ApiError } from "@/shared/api/client"
-import type { ClaimType, Garage } from "@/shared/api/types"
+import type { ClaimType, DocumentType, Garage } from "@/shared/api/types"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
@@ -38,6 +38,7 @@ import {
   emptyDraft,
   estimateTotalInr,
   newEstimateLine,
+  showsRepairEstimate,
   validateDraft,
   type ClaimDraft,
   type DraftValidation,
@@ -124,9 +125,10 @@ export function FileClaimPage() {
   const claimTypeConfig = settings.claim_types.find((entry) => entry.value === draft.claimType)
   const requiredDocuments = claimTypeConfig?.required_documents ?? []
   const isTheft = draft.claimType === "theft"
+  const showEstimate = showsRepairEstimate(draft)
   const documentsStep = isTheft ? 2 : 3
-  const photosStep = isTheft ? 3 : 5
-  const declarationsStep = isTheft ? 4 : 6
+  const photosStep = isTheft ? 3 : showEstimate ? 5 : 4
+  const declarationsStep = isTheft ? 4 : showEstimate ? 6 : 5
   const preferredGarageId =
     garageList.find((garage) => garage.network)?.garage_id ?? garageList[0]?.garage_id ?? ""
   const garageId = draft.garageId || preferredGarageId
@@ -143,6 +145,14 @@ export function FileClaimPage() {
         if (key in next) delete next[key as keyof DraftValidation]
       }
       return next
+    })
+  }
+
+  function handleDocumentsChange(documents: DocumentType[]) {
+    updateDraft({
+      documents,
+      // Drop any hidden estimate so it cannot be filed without the document.
+      ...(documents.includes("REPAIR_ESTIMATE") ? {} : { estimate: [] }),
     })
   }
 
@@ -390,11 +400,11 @@ export function FileClaimPage() {
               required={requiredDocuments}
               documentTypes={settings.document_types}
               selected={draft.documents}
-              onChange={(documents) => updateDraft({ documents })}
+              onChange={handleDocumentsChange}
             />
           </FormSection>
 
-          {isTheft ? null : (
+          {showEstimate ? (
             <FormSection
               step={4}
               title="Garage repair estimate"
@@ -414,7 +424,7 @@ export function FileClaimPage() {
                 </span>
               </div>
             </FormSection>
-          )}
+          ) : null}
 
           <FormSection
             step={photosStep}
@@ -507,9 +517,9 @@ export function FileClaimPage() {
                   label={isTheft ? "CCTV/photos" : "Photos"}
                   value={`${photos.length} attached`}
                 />
-                {isTheft ? null : (
+                {showEstimate ? (
                   <SummaryRow label="Estimate" value={formatInr(totalEstimate)} strong />
-                )}
+                ) : null}
               </dl>
 
               <div className="mt-5 space-y-3 border-t border-border pt-4">
@@ -546,7 +556,7 @@ export function FileClaimPage() {
             <ol className="mt-2 space-y-1.5 text-xs leading-relaxed text-muted-foreground">
               <li className="flex gap-2">
                 <Camera aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-                A reviewer checks the photos and estimate.
+                A reviewer checks the photos{showEstimate ? " and estimate" : ""}.
               </li>
               <li className="flex gap-2">
                 <FileText aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
