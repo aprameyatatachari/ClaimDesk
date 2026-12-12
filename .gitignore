@@ -1,0 +1,27 @@
+# Dependencies and build output
+node_modules/
+dist/
+.vite/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+backend/var/
+backend/*.egg-info/
+
+# Local environment
+.env
+.env.local
+*.local
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+docs/
+# Runtime uploads and database files
+*.db
+*.db-wal
+*.db-shm
