@@ -96,17 +96,25 @@ def test_customer_claim_reads_are_scoped_to_the_verified_policy(
     assert client.get("/api/customer/claims/CL-0101").status_code == 404
 
 
-def test_filing_from_a_session_creates_a_manual_review_claim(
+def test_filing_from_a_session_waits_for_missing_photos(
     verified_client: TestClient,
 ) -> None:
-    response = verified_client.post("/api/claims", json=claim_payload(policy_no=None))
+    response = verified_client.post(
+        "/api/claims",
+        json=claim_payload(policy_no=None, reported_at="2026-12-01T10:00:00"),
+    )
 
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["claim_id"] == "CL-0201"
-    assert body["status"] == "MANUAL_REVIEW"
+    assert body["status"] == "DOCS_PENDING"
+    assert body["flags"] == []
+    assert body["estimated_payable_inr"] == 9000
+    assert body["missing_documents"] == ["PHOTOS"]
+    assert body["notifications"] == ["ACK", "DOCS_MISSING"]
     assert body["next_action"]["owner"] == "customer"
-    assert body["next_action"]["type"] == "upload_photos"
+    assert body["next_action"]["type"] == "provide_documents"
+    assert "Damage photos" in body["next_action"]["text"]
     assert body["garage"]["network"] is True
 
     detail = verified_client.get(f"/api/customer/claims/{body['claim_id']}").json()
@@ -149,12 +157,31 @@ def test_filing_without_a_session_uses_the_official_contract_shape(
     response = client.post("/api/claims", json=practice)
 
     assert response.status_code == 201, response.text
-    assert response.json()["claim_id"] == "PC-1"
-    assert response.json()["status"] == "MANUAL_REVIEW"
+    body = response.json()
+    assert body["claim_id"] == "PC-1"
+    assert body["status"] == "FAST_TRACK_APPROVED"
+    assert body["flags"] == []
+    assert body["estimated_payable_inr"] == 6750
+    assert body["missing_documents"] == []
+    assert body["notifications"] == ["ACK", "APPROVED"]
     detail = client.get("/api/ops/claims/PC-1").json()
     assert detail["policy"]["policy_no"] == "MP-1006"
     assert detail["garage"]["garage_id"] == "G-01"
     assert detail["estimate_lines"][0]["amount_inr"] == 7000
+
+
+def test_missing_documents_lists_every_required_document(client: TestClient) -> None:
+    response = client.post(
+        "/api/claims",
+        json=claim_payload(documents_submitted=[], estimate=[]),
+    )
+
+    assert response.status_code == 201, response.text
+    expected = ["RC", "DRIVING_LICENCE", "REPAIR_ESTIMATE", "PHOTOS"]
+    assert response.json()["missing_documents"] == expected
+    detail = client.get("/api/ops/claims/CL-0201").json()
+    assert detail["missing_documents"] == expected
+    assert "Driving licence" in response.json()["next_action"]["text"]
 
 
 def test_a_supplied_claim_id_cannot_be_reused(client: TestClient) -> None:

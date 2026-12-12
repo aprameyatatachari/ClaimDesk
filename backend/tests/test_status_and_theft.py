@@ -73,9 +73,12 @@ def test_theft_photo_upload_is_treated_as_evidence(client: TestClient) -> None:
     )
 
     assert response.status_code == 201, response.text
-    action = response.json()["next_action"]
-    assert action["type"] == "review_claim"
-    assert "Evidence received" in action["text"]
+    body = response.json()
+    assert body["status"] == "DOCS_PENDING"
+    action = body["next_action"]
+    assert action["type"] == "provide_documents"
+    assert "Driving licence" in action["text"]
+    assert "CCTV" in action["text"]
 
 
 def test_non_theft_claim_still_requires_a_garage(client: TestClient) -> None:

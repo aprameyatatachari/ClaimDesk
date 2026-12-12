@@ -85,7 +85,7 @@ REQUIRED_DOCUMENTS: dict[str, tuple[str, ...]] = {
     "glass": ("RC", "PHOTOS", "REPAIR_ESTIMATE"),
 }
 
-# The seven selectable part types. ``total`` is only produced by theft imports.
+# The seven selectable part types. ``total`` is only used by theft claim estimates.
 PART_TYPES: tuple[str, ...] = (
     "plastic",
     "rubber",
