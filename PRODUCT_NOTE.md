@@ -1,56 +1,20 @@
-# Product note: ClaimDesk (one page)
+# **Product note: ClaimDesk (one page)**
 
-**Name:** Aprameya Tatachari
+**Name:**
 
-## 1. Who I'm building for
+## **1\. Who I'm building for**
 
-**The customer: Arjun, 34, Bengaluru.** He has just dented the rear bumper of his Hyundai i20 in a parking lot. He is standing next to the car with his phone, slightly rattled, and he has never filed a motor claim before. He does not want to phone a call centre or decipher policy jargon. He wants two things fast: "am I covered, and what do I do next?" Then, for the next week, he wants to know whether anyone is actually looking at his claim and whether he still owes the insurer something.
+*One customer and one ops person, specifically. What moment is each of them in when they use your product?*
+Customer just had his car scratched and has to deal with a lot of stuff at the time including the documents needing to be uploaded. At the same time the ops person needs to tackle a lot of pending claims and needs to be able to quickly access the documents and information needed to process the claim.
+## **2\. My bet**
 
-**The ops person: a claims reviewer at SureDrive.** They start the day with a queue of 13 claims, some older than others, and a target of clearing the oldest first. They need the whole story of a claim — what happened, what the garage estimated, what evidence exists, what was already said to the customer — without opening five tools. They decide the next step, and they need that decision to reach the customer without rewriting it as a separate email.
+*The one thing your product does better than a typical claim form, and where we'll see it in your app.*
+The one thing that the product does better than a typical claim form is that it allows the customer to upload documents and photos in a simple and easy way, while also allowing the ops person to quickly access the documents and information needed to process the claim. The app will have a simple and intuitive interface for both the customer and the ops person, making it easy for them to navigate and use the app. It also allows automation of the process through set rules which can help take a lot of burden off the ops person and make the process much faster.
+## **3\. My two screens**
 
-## 2. My bet
+*A rough sketch of the customer screen and the ops screen (ASCII, a photo of paper, or a link). What's the single most important thing on each?*
+The most important thing on the customer screen is the ability to upload documents easily and also revisit the documents to upload more at a later stage. The most important thing on the ops screen are the tags that are added to the claims in the claim queue which allows them to quickly make a decision and save some time. 
+## **4\. My assumptions**
 
-**Be legible, not clever.** A typical claim form collects data and then goes quiet: the customer cannot tell whether the claim is moving, and the ops person cannot tell what the customer was last told. ClaimDesk makes the state of the claim the product.
-
-- Every claim has **one status**, **one next action with an owner**, and a **public timeline**. The customer sees the same status the ops team sees, plus a plain-language "what happens next".
-- The **garage's repair estimate** is shown as a line-item sum and labelled as an estimate, never as an approved amount. At Level 1 no money is calculated, approved or paid automatically.
-- The **audit trail is the source of truth**. Every status, next-action or message change appends an event. Ops writes internal notes on the same screen; the customer API strips them server-side, not in the browser.
-- **Evidence is explicit.** The document checklist distinguishes what the claim type needs from what has actually arrived, and `PHOTOS` only appears as received when real image files were uploaded and decoded.
-
-Where to see it: the customer claim detail (`:3000/claims/CL-…`) and the ops review panel (`:3001/claims/CL-…`). Change a status in ops, add a public message, then refresh the customer tracker: the status, the next step and the message are there, and the internal note is not.
-
-## 3. My two screens
-
-```
-CUSTOMER  :3000                         OPS  :3001
-┌──────────────────────────────┐        ┌───────────────┬──────────────────────────────┐
-│ ClaimDesk        Arjun · i20 │        │ ClaimDesk Ops │ CL-0201  In review           │
-│                              │        │               │ Arjun · Hyundai i20          │
-│ CL-0201        ● In review   │        │ Claims queue  │ MP-1001 · KA-01-AB-1234      │
-│ Rear bumper, parked          │        │ [search…]     │                              │
-│                              │        │ All ▾ Oldest  │ What happened                │
-│ NEXT STEP                    │        │               │ Rear bumper dented…          │
-│ You: add photos of damage    │        │ CL-0101 ●     │                              │
-│ [ Add photos ]               │        │ CL-0103 ●     │ Documents  RC ✓  DL ✓        │
-│                              │        │ CL-0102 ●     │ Estimate   ₹14,500 (garage)  │
-│ GARAGE ESTIMATE   ₹14,500    │        │ CL-0104 ●     │ Photos     1                 │
-│ (not the approved amount)    │        │ …             │                              │
-│                              │        │               │ ┌ Review ──────────────────┐ │
-│ TIMELINE                     │        │               │ │ Status  [Docs pending ▾] │ │
-│ 12 Dec  We have your photos… │        │               │ │ Next    [Customer ▾]     │ │
-│ 12 Dec  Claim submitted      │        │               │ │ Public message           │ │
-│                              │        │               │ │ Internal note            │ │
-│ [ Refresh ]  [ Add photos ]  │        │               │ │ [ Save update ]          │ │
-└──────────────────────────────┘        │               │ └──────────────────────────┘ │
-                                        │               │ Timeline (public + internal) │
-                                        └───────────────┴──────────────────────────────┘
-```
-
-The single most important thing on the customer screen is the **next step and who owns it**. On the ops screen it is the **review panel**, because that is where a human decision becomes a customer-visible event.
-
-## 4. My assumptions
-
-1. **Money is exact, so store it exactly.** The database holds integer paise; the API exposes whole-rupee `*_inr` fields. There is no float arithmetic and no formatted currency in storage. The supplied seed values are already whole rupees.
-2. **Level 1 means a human decides everything.** New claims always start in `MANUAL_REVIEW`. There is no rules engine, SLA clock, reminder sender, triage score, depreciation or payout calculation. `check_practice.py` is therefore expected to fail — the product deliberately does not make the decision it checks.
-3. **Identity is the policy, not the claim ID.** A customer proves who they are with policy number **and** registration, which creates a short-lived server-side session. Reopening the tracker requires both again. `GET /api/customer/claims/{id}` returns `404` outside that policy.
-4. **Seed history is history.** The 13 supplied claims keep their statuses, timestamps, reminder counters and approved amounts, even where the IDs skip `CL-0107`–`CL-0109`. New claims continue at `CL-0201`. The demo "today" is pinned to 12 Dec 2026 so date and cover checks stay reproducible.
+*2–3 things in the rules or brief that are ambiguous. What are your assumptions?*
+I decided to assume that docs are already present with the insurance company and customer needs no upload button to save them additional frustration during a time of distress. I also decided to allow users to view existing claim by just entering the claim id, but limited what info it displays in that form to protect the users details (it only shows status and timeline). Also, I decided to take NCB as NCB/100 to make sure calculations are accurate as NCB is percentage and give the customers an option to not take the claim if their NCB drop is higher than what their claim can pay out.
