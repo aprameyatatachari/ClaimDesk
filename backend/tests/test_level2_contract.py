@@ -247,6 +247,21 @@ def test_docs_missing_outbox_lists_each_missing_document(client: TestClient, set
     assert json.loads(payload_json)["missing_documents"] == ["REPAIR_ESTIMATE"]
 
 
+def test_run_sla_answers_the_contract_shape(client: TestClient) -> None:
+    client.post("/api/admin/reset", json={})
+
+    response = client.post("/api/admin/run-sla", json={"now": "2026-12-12T18:00:00"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "actions": [
+            {"claim_id": "CL-0111", "action": "REMINDER_SENT"},
+            {"claim_id": "CL-0113", "action": "AUTO_CLOSED"},
+            {"claim_id": "CL-0115", "action": "SLA_BREACH"},
+        ]
+    }
+
+
 def test_reset_removes_contract_claims_and_outbox_rows(client: TestClient) -> None:
     client.post("/api/admin/reset", json={})
     claim_data = next(item for item in PRACTICE_CLAIMS if item["claim_id"] == "PC-2")
