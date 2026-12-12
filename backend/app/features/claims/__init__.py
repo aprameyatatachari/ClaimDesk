@@ -8,6 +8,7 @@ from app.features.claims.service import (
     get_ops_claim,
     get_ops_queue,
     get_photo,
+    get_public_status,
     list_customer_claims,
     update_claim,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "get_ops_claim",
     "get_ops_queue",
     "get_photo",
+    "get_public_status",
     "list_customer_claims",
     "update_claim",
 ]

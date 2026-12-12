@@ -24,6 +24,7 @@ from app.features.claims.photo_validation import (
     validate_image,
 )
 from app.features.claims.serializers import (
+    claim_status,
     claim_summary,
     customer_detail,
     ops_detail,
@@ -32,6 +33,7 @@ from app.features.claims.serializers import (
     serialize_estimate,
     serialize_events,
     serialize_photos,
+    serialize_public_events,
 )
 from app.features.garages import garage_summary, get_garage
 from app.features.policies import get_policy_by_number
@@ -82,8 +84,10 @@ def create_claim(
     """File a claim in MANUAL_REVIEW and record its first public event."""
 
     policy = _resolve_policy(connection, payload, session_policy)
-    garage = get_garage(connection, payload.garage_id)
-    if garage is None:
+    # A stolen vehicle has no repairing garage, even if a caller sends one.
+    garage_id = None if payload.claim_type == "theft" else payload.garage_id
+    garage = get_garage(connection, garage_id) if garage_id else None
+    if garage_id and garage is None:
         raise NotFoundError("Garage not found.")
 
     timestamp = _clean_timestamp(now)
@@ -91,7 +95,11 @@ def create_claim(
     documents = [doc for doc in dict.fromkeys(payload.documents_submitted) if doc != "PHOTOS"]
     next_owner = "customer"
     next_type = "upload_photos"
-    next_text = "Add photos of the damage so the reviewer can assess your claim."
+    next_text = (
+        "Add CCTV, dashcam or phone screenshots of the theft so the reviewer can assess your claim."
+        if payload.claim_type == "theft"
+        else "Add photos of the damage so the reviewer can assess your claim."
+    )
 
     with transaction(connection):
         claim_id = payload.claim_id or repository.allocate_claim_id(connection)
@@ -112,7 +120,7 @@ def create_claim(
             (
                 claim_id,
                 policy["policy_id"],
-                payload.garage_id,
+                garage_id,
                 payload.claim_type,
                 payload.incident_date.isoformat(),
                 reported_at,
@@ -168,7 +176,7 @@ def create_claim(
             "text": row["next_action_text"],
         },
         "policy_no": policy["policy_no"],
-        "garage": garage_summary(garage),
+        "garage": garage_summary(garage) if garage is not None else None,
         "created_at": row["created_at"],
     }
 
@@ -204,6 +212,16 @@ def get_customer_claim(connection: sqlite3.Connection, claim_id: str, policy_id:
         raise NotFoundError("Claim not found.")
     parts = _detail_parts(connection, row, include_internal=False, prefix=CUSTOMER_PHOTO_PREFIX)
     return customer_detail(row, *parts)
+
+
+def get_public_status(connection: sqlite3.Connection, claim_id: str) -> dict:
+    """Return the claim's public status by reference, without personal data."""
+
+    row = repository.get_claim_row(connection, claim_id)
+    if row is None:
+        raise NotFoundError("Claim not found.")
+    events = repository.list_events(connection, claim_id, include_internal=False)
+    return claim_status(row, serialize_public_events(events))
 
 
 def get_ops_claim(connection: sqlite3.Connection, claim_id: str) -> dict:
@@ -304,11 +322,16 @@ def add_photos(
             connection.execute(
                 """
                 UPDATE claims SET next_action_owner = 'ops', next_action_type = 'review_claim',
-                    next_action_text = 'Photos received. The reviewer will check the damage.',
-                    updated_at = ?
+                    next_action_text = ?, updated_at = ?
                 WHERE claim_id = ?
                 """,
-                (timestamp, claim_id),
+                (
+                    "Evidence received. The reviewer will check the theft claim."
+                    if row["claim_type"] == "theft"
+                    else "Photos received. The reviewer will check the damage.",
+                    timestamp,
+                    claim_id,
+                ),
             )
         else:
             connection.execute(

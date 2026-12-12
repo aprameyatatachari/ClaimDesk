@@ -26,7 +26,7 @@ SELECT
         WHERE e.claim_id = c.claim_id) AS estimate_paise
 FROM claims c
 JOIN policies p ON p.policy_id = c.policy_id
-JOIN garages g ON g.garage_id = c.garage_id
+LEFT JOIN garages g ON g.garage_id = c.garage_id
 """
 
 

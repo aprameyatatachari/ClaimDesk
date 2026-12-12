@@ -73,7 +73,7 @@ The 13 seed claims keep their supplied IDs, statuses, dates and `approved_amount
 ```
 
 - One backend serves both apps; the client apps never talk to each other.
-- The customer is scoped by a server-side session created after a policy number **and** registration match. Re-verifying both is required to reopen a tracker; knowing a claim ID is not enough. Session rows expire (`SESSION_TTL_MINUTES`, default 240).
+- The customer is scoped by a server-side session created after a policy number **and** registration match. Re-verifying both is required to open the full tracker; knowing a claim ID only exposes the public status endpoint. Session rows expire (`SESSION_TTL_MINUTES`, default 240).
 - Every status, next-action or note change appends a row to `claim_events`. The customer timeline is the same rows with `internal_note` stripped server-side; the ops timeline keeps both.
 - Photos are stored as BLOBs in SQLite and served through the API with `X-Content-Type-Options: nosniff`. Validation is a real Pillow decode plus a JPEG/PNG/WebP allow-list, not the client-supplied content type.
 - Money is integer **paise** in SQLite and exposed in JSON as whole-rupee `*_inr` fields. No floats, no currency strings.
@@ -83,11 +83,12 @@ The 13 seed claims keep their supplied IDs, statuses, dates and `approved_amount
 
 **Customer (`:3000`)**
 
-1. Verify policy number + registration (demo shortcut fills MP-1001 / KA-01-AB-1234).
+1. Verify policy number + registration (demo shortcut fills MP-1001 / KA-01-AB-1234), or check any claim by its reference without the policy.
 2. See every claim on that policy, newest first, with status, next step, garage estimate and photo count.
-3. File a claim: type, incident date, what happened, garage, repair-estimate lines, document checklist, optional photos, declarations. The gross estimate is the sum of lines and is clearly labelled as the garage's estimate, not the approved amount.
+3. File a claim: type, incident date, what happened, garage, repair-estimate lines, document checklist, optional photos, declarations. The gross estimate is the sum of lines and is clearly labelled as the garage's estimate, not the approved amount. Theft claims skip the garage and estimate steps because the vehicle is missing.
 4. Open a claim: public timeline (internal notes never appear), damage photo gallery, add photos later with retry after a failed upload, document checklist, estimate table, policy/garage/record details.
-5. Refresh on focus and via a manual button; no websockets, so the demo is honest about when data was last read.
+5. Check a claim by reference: status, next action and public timeline only — no policyholder, vehicle, photo, description or internal data. Theft filers are prompted to upload CCTV, dashcam or doorbell screenshots showing the vehicle being taken.
+6. Refresh on focus and via a manual button; no websockets, so the demo is honest about when data was last read.
 
 **Ops (`:3001`)**
 
@@ -171,6 +172,7 @@ curl http://localhost:8000/api/config
 | `GET` | `/api/customer/claims/{claim_id}` | cookie | `CustomerClaimDetail` or `404` |
 | `POST` | `/api/customer/claims/{claim_id}/photos` | `multipart/form-data`, repeated `files` | `201 PhotoUploadResponse` |
 | `GET` | `/api/customer/claims/{claim_id}/photos/{photo_id}` | cookie | image bytes |
+| `GET` | `/api/claims/{claim_id}/status` | — | `ClaimStatusLookup` or `404`; no session, no personal data |
 
 `ClaimCreate` (both the customer form shape and the supplied practice-claim shape are accepted):
 
@@ -178,7 +180,7 @@ curl http://localhost:8000/api/config
 {
   "claim_id": "CL-9001",              // optional; duplicate -> 409
   "policy_no": "MP-1001",             // optional when the session already names a policy
-  "garage_id": "G-01",
+  "garage_id": "G-01",                // required unless claim_type is "theft"; ignored for theft
   "claim_type": "accident",
   "incident_date": "2026-12-01",
   "description": "Rear bumper and boot lid dented while parked.",
@@ -196,7 +198,7 @@ curl http://localhost:8000/api/config
 }
 ```
 
-`PHOTOS` in `documents_submitted` is ignored: photos become a derived document only when real files are uploaded. `FiledClaim` returns `claim_id`, `status`, `status_label`, `next_action`, `policy_no`, `garage`, `created_at`; the status is always `MANUAL_REVIEW`.
+`PHOTOS` in `documents_submitted` is ignored: photos become a derived document only when real files are uploaded. `FiledClaim` returns `claim_id`, `status`, `status_label`, `next_action`, `policy_no`, `garage`, `created_at`; the status is always `MANUAL_REVIEW`. For theft claims `garage` is `null` and any supplied `garage_id` is discarded, because a stolen vehicle has no repairing garage. `ClaimStatusLookup` returns `claim_id`, `claim_type`, `claim_type_label`, `status`, `status_label`, `status_updated_at`, `next_action`, `timeline` (public events without `internal_note`), `created_at` and `updated_at`.
 
 ```bash
 # 1. Verify the policy and keep the session cookie.
@@ -221,6 +223,9 @@ curl -b cookies.txt -X POST http://localhost:8000/api/claims \
 curl -b cookies.txt -X POST http://localhost:8000/api/customer/claims/CL-0201/photos \
   -F "files=@/path/to/damage.jpg"
 curl -b cookies.txt http://localhost:8000/api/customer/claims
+
+# 4. Read the public status without the session.
+curl http://localhost:8000/api/claims/CL-0201/status
 ```
 
 `PhotoUploadResponse` returns `claim_id`, `status`, `status_label`, `next_action`, `photos`. Photo rules: JPEG/PNG/WebP only, 5 MB per file, at most 10 per claim, maximum 5 files per request, and every file must actually decode.
@@ -234,7 +239,7 @@ curl -b cookies.txt http://localhost:8000/api/customer/claims
 | `PATCH` | `/api/ops/claims/{claim_id}` | `ClaimUpdate` | `OpsClaimDetail` |
 | `GET` | `/api/ops/claims/{claim_id}/photos/{photo_id}` | — | image bytes |
 
-`OpsQueueResponse` is `{"items": [OpsQueueRow], "total": 13, "counts_by_status": {"SETTLED": 4, ...}}`. Rows carry `claim_id`, `policy_no`, `holder_first_name`, `make_model`, `reg_no`, `claim_type`, `claim_type_label`, `status`, `status_label`, `next_action`, `garage_name`, `submitted_at`, `photo_count`, `garage_repair_estimate_inr`.
+`OpsQueueResponse` is `{"items": [OpsQueueRow], "total": 13, "counts_by_status": {"SETTLED": 4, ...}}`. Rows carry `claim_id`, `policy_no`, `holder_first_name`, `make_model`, `reg_no`, `claim_type`, `claim_type_label`, `status`, `status_label`, `next_action`, `garage_name`, `submitted_at`, `photo_count`, `garage_repair_estimate_inr`. `garage_name` is `null` for theft claims.
 
 `OpsClaimDetail` adds `policy`, `garage`, `incident_date`, `reported_at`, `description`, `status_updated_at`, `declarations`, `documents`, `estimate_lines`, `garage_repair_estimate_inr`, `approved_amount_inr`, `photos`, `timeline`, `created_at`, `updated_at`.
 

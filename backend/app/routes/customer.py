@@ -21,6 +21,7 @@ from app.features.claims import (
     create_claim,
     get_customer_claim,
     get_photo,
+    get_public_status,
     list_customer_claims,
 )
 from app.features.claims.photo_validation import size_limit_text
@@ -38,6 +39,7 @@ from app.features.sessions import (
 )
 from app.schemas import (
     ClaimCreate,
+    ClaimStatusResponse,
     CustomerClaimDetail,
     CustomerClaimSummary,
     FiledClaimResponse,
@@ -125,6 +127,13 @@ def file_claim(
         if get_policy_by_number(connection, payload.policy_no) is None:
             raise NotFoundError("Policy not found.")
     return FiledClaimResponse(**create_claim(connection, payload, session_policy))
+
+
+@router.get("/claims/{claim_id}/status")
+def public_claim_status(claim_id: str, connection: Connection) -> ClaimStatusResponse:
+    """Return public status by claim reference, with no personal data."""
+
+    return ClaimStatusResponse(**get_public_status(connection, claim_id))
 
 
 @router.get("/customer/claims")

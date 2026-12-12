@@ -48,9 +48,11 @@ def policy_summary_from_claim(row: sqlite3.Row) -> dict:
     }
 
 
-def garage_summary_from_claim(row: sqlite3.Row) -> dict:
-    """Build a garage summary from the aliased claim query."""
+def garage_summary_from_claim(row: sqlite3.Row) -> dict | None:
+    """Build a garage summary from the aliased claim query, or none for theft."""
 
+    if row["garage_id"] is None:
+        return None
     return {
         "garage_id": row["garage_id"],
         "name": row["g_name"],
@@ -129,6 +131,23 @@ def serialize_events(rows: list[sqlite3.Row], include_internal: bool) -> list[di
     ]
 
 
+def serialize_public_events(rows: list[sqlite3.Row]) -> list[dict]:
+    """Build timeline rows with no internal field at all."""
+
+    return [
+        {
+            "event_id": row["event_id"],
+            "occurred_at": row["occurred_at"],
+            "actor": row["actor"],
+            "event_type": row["event_type"],
+            "from_status": row["from_status"],
+            "to_status": row["to_status"],
+            "public_message": row["public_message"],
+        }
+        for row in rows
+    ]
+
+
 def claim_summary(row: sqlite3.Row) -> dict:
     """Build the shared claim summary used by both lists and details."""
 
@@ -165,6 +184,23 @@ def customer_detail(
         "estimate_lines": estimate_lines,
         "photos": photos,
         "timeline": timeline,
+    }
+
+
+def claim_status(row: sqlite3.Row, timeline: list[dict]) -> dict:
+    """Build the public status lookup without any personal or vehicle data."""
+
+    return {
+        "claim_id": row["claim_id"],
+        "claim_type": row["claim_type"],
+        "claim_type_label": CLAIM_TYPE_LABELS.get(row["claim_type"], row["claim_type"].title()),
+        "status": row["status"],
+        "status_label": status_label(row["status"]),
+        "status_updated_at": row["status_updated_at"],
+        "next_action": next_action(row),
+        "timeline": timeline,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
     }
 
 

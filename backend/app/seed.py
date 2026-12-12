@@ -149,7 +149,7 @@ def validate_seed_bundle(bundle: SeedBundle) -> None:
         claim_ids.add(claim.claim_id)
         if claim.policy_no not in policy_numbers:
             raise SeedError(f"Claim {claim.claim_id} references unknown policy {claim.policy_no}")
-        if claim.garage_id not in garage_ids:
+        if claim.claim_type != "theft" and claim.garage_id not in garage_ids:
             raise SeedError(f"Claim {claim.claim_id} references unknown garage {claim.garage_id}")
         if claim.status not in STATUSES:
             raise SeedError(f"Claim {claim.claim_id} has unknown status {claim.status}")
@@ -217,6 +217,8 @@ def import_seed(connection: Any, data_dir: Path) -> None:
 
     for claim in bundle.claims:
         owner, action_type, action_text = derive_next_action(claim.status)
+        # A stolen vehicle has no repairing garage, whatever the source file says.
+        garage_id = None if claim.claim_type == "theft" else claim.garage_id
         connection.execute(
             """
             INSERT INTO claims (
@@ -230,7 +232,7 @@ def import_seed(connection: Any, data_dir: Path) -> None:
             (
                 claim.claim_id,
                 claim.policy_no,
-                claim.garage_id,
+                garage_id,
                 claim.claim_type,
                 claim.incident_date,
                 claim.reported_at,

@@ -68,7 +68,7 @@ class ClaimCreate(BaseModel):
 
     claim_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{3,32}$")
     policy_no: str | None = Field(default=None, min_length=3, max_length=32)
-    garage_id: str = Field(min_length=1, max_length=32)
+    garage_id: str | None = Field(default=None, min_length=1, max_length=32)
     claim_type: ClaimType
     incident_date: date
     description: str = Field(min_length=3, max_length=2000)
@@ -76,6 +76,12 @@ class ClaimCreate(BaseModel):
     declarations: DeclarationsIn = Field(default_factory=DeclarationsIn)
     documents_submitted: list[DocumentType] = Field(default_factory=list, max_length=12)
     estimate: list[EstimateLineIn] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="after")
+    def require_garage_unless_theft(self) -> ClaimCreate:
+        if self.claim_type != "theft" and not self.garage_id:
+            raise ValueError("garage_id is required unless the claim is a theft")
+        return self
 
 
 class ClaimUpdate(BaseModel):
@@ -169,7 +175,7 @@ class CustomerClaimSummary(BaseModel):
     status: str
     status_label: str
     next_action: NextActionOut
-    garage: GarageSummary
+    garage: GarageSummary | None
     created_at: str
     updated_at: str
     photo_count: int
@@ -191,7 +197,7 @@ class FiledClaimResponse(BaseModel):
     status_label: str
     next_action: NextActionOut
     policy_no: str
-    garage: GarageSummary
+    garage: GarageSummary | None
     created_at: str
 
 
@@ -201,6 +207,33 @@ class PhotoUploadResponse(BaseModel):
     status_label: str
     next_action: NextActionOut
     photos: list[PhotoOut]
+
+
+class PublicTimelineEvent(BaseModel):
+    """A timeline row that is safe to show without a verified session."""
+
+    event_id: int
+    occurred_at: str
+    actor: str
+    event_type: str
+    from_status: str | None
+    to_status: str | None
+    public_message: str | None
+
+
+class ClaimStatusResponse(BaseModel):
+    """Public status lookup by claim reference; no personal data."""
+
+    claim_id: str
+    claim_type: str
+    claim_type_label: str
+    status: str
+    status_label: str
+    status_updated_at: str
+    next_action: NextActionOut
+    timeline: list[PublicTimelineEvent]
+    created_at: str
+    updated_at: str
 
 
 class OpsQueueRow(BaseModel):
@@ -214,7 +247,7 @@ class OpsQueueRow(BaseModel):
     status: str
     status_label: str
     next_action: NextActionOut
-    garage_name: str
+    garage_name: str | None
     submitted_at: str
     photo_count: int
     garage_repair_estimate_inr: int
@@ -229,7 +262,7 @@ class OpsQueueResponse(BaseModel):
 class OpsClaimDetail(BaseModel):
     claim_id: str
     policy: PolicySummary
-    garage: GarageSummary
+    garage: GarageSummary | None
     claim_type: str
     claim_type_label: str
     incident_date: str
