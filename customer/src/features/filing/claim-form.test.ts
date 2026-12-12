@@ -55,6 +55,15 @@ describe("validateDraft", () => {
     expect(validateDraft(completeDraft({ garageId: "" }), TODAY).garageId).toBeDefined()
   })
 
+  it("accepts a theft claim with no garage or estimate", () => {
+    const draft = completeDraft({
+      claimType: "theft",
+      garageId: "",
+      estimate: [{ ...newEstimateLine(), item: "", amount: "5000" }],
+    })
+    expect(validateDraft(draft, TODAY)).toEqual({})
+  })
+
   it("rejects an estimate line with only an amount or only an item", () => {
     const amountOnly = completeDraft({
       estimate: [{ ...newEstimateLine(), item: "", amount: "5000" }],
@@ -127,5 +136,13 @@ describe("draftToPayload", () => {
   it("trims the description", () => {
     const payload = draftToPayload(completeDraft({ description: "  Dented boot lid.  " }))
     expect(payload.description).toBe("Dented boot lid.")
+  })
+
+  it("sends neither a garage nor an estimate for theft", () => {
+    const payload = draftToPayload(
+      completeDraft({ claimType: "theft", garageId: "GAR-001" }),
+    )
+    expect(payload.garage_id).toBeNull()
+    expect(payload.estimate).toEqual([])
   })
 })

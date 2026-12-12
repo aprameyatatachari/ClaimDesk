@@ -27,7 +27,7 @@ export function QueueCard({ row }: { row: OpsQueueRow }) {
         </p>
         <p className="flex items-center gap-1.5">
           <Wrench aria-hidden="true" className="size-3.5" />
-          {row.garage_name}
+          {row.garage_name ?? "No garage"}
         </p>
         <p className="flex items-center gap-1.5">
           <CalendarDays aria-hidden="true" className="size-3.5" />

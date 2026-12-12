@@ -94,7 +94,7 @@ export interface ClaimSummary {
   status: ClaimStatus
   status_label: string
   next_action: NextAction
-  garage: Garage
+  garage: Garage | null
   created_at: string
   updated_at: string
   photo_count: number
@@ -116,7 +116,7 @@ export interface FiledClaim {
   status_label: string
   next_action: NextAction
   policy_no: string
-  garage: Garage
+  garage: Garage | null
   created_at: string
 }
 
@@ -130,7 +130,7 @@ export interface PhotoUploadResult {
 
 export interface ClaimCreateRequest {
   policy_no?: string | null
-  garage_id: string
+  garage_id?: string | null
   claim_type: ClaimType
   incident_date: string
   description: string
@@ -160,7 +160,7 @@ export interface OpsQueueRow {
   status: ClaimStatus
   status_label: string
   next_action: NextAction
-  garage_name: string
+  garage_name: string | null
   submitted_at: string
   photo_count: number
   garage_repair_estimate_inr: number
@@ -175,7 +175,7 @@ export interface OpsQueueResponse {
 export interface OpsClaimDetail {
   claim_id: string
   policy: Policy
-  garage: Garage
+  garage: Garage | null
   claim_type: ClaimType
   claim_type_label: string
   incident_date: string

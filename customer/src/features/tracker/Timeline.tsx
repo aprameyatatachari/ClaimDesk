@@ -1,6 +1,6 @@
 import { Camera, MessageSquare, Route, ShieldCheck, Sparkles } from "lucide-react"
 
-import type { TimelineEvent } from "@/shared/api/types"
+import type { PublicTimelineEvent, TimelineEvent } from "@/shared/api/types"
 import { formatDateTime, statusLabel } from "@/shared/lib/format"
 
 const EVENT_TITLES: Record<string, string> = {
@@ -27,7 +27,7 @@ function eventIcon(eventType: string) {
   }
 }
 
-export function Timeline({ events }: { events: TimelineEvent[] }) {
+export function Timeline({ events }: { events: Array<TimelineEvent | PublicTimelineEvent> }) {
   const visible = events
     .filter((event) => Boolean(event.public_message) || Boolean(event.to_status))
     .slice()

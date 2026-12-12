@@ -54,6 +54,7 @@ export function OpsClaimDetailPage() {
   if (!claim.data) return null
 
   const detail = claim.data
+  const isTheft = detail.claim_type === "theft"
 
   return (
     <div className="space-y-5">
@@ -185,9 +186,11 @@ export function OpsClaimDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Garage repair estimate</CardTitle>
+              <CardTitle>{isTheft ? "Vehicle value estimate" : "Garage repair estimate"}</CardTitle>
               <CardDescription>
-                Gross garage estimate is the sum of the lines, not the approved amount.
+                {isTheft
+                  ? "Insured value assessment for a stolen vehicle, not the approved amount."
+                  : "Gross garage estimate is the sum of the lines, not the approved amount."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -337,11 +340,13 @@ export function OpsClaimDetailPage() {
                 <p className="text-xs text-muted-foreground">Garage</p>
                 <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                   <Wrench aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                  {detail.garage.name}
+                  {detail.garage?.name ?? "No garage"}
                 </p>
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <MapPin aria-hidden="true" className="size-3.5" />
-                  {detail.garage.city} · {detail.garage.network ? "Cashless network" : "Reimbursement"}
+                  {detail.garage
+                    ? `${detail.garage.city} · ${detail.garage.network ? "Cashless network" : "Reimbursement"}`
+                    : "Vehicle reported stolen"}
                 </p>
               </div>
             </CardContent>

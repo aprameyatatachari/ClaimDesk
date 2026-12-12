@@ -7,6 +7,7 @@ import { SessionGate } from "@/features/session/SessionGate"
 import { LookupPage } from "@/features/session/LookupPage"
 import { ClaimsListPage } from "@/features/tracker/ClaimsListPage"
 import { ClaimDetailPage } from "@/features/tracker/ClaimDetailPage"
+import { ClaimStatusPage } from "@/features/tracker/ClaimStatusPage"
 import { FileClaimPage } from "@/features/filing/FileClaimPage"
 
 function ScrollToTop() {
@@ -49,6 +50,7 @@ export default function App() {
                 </SessionGate>
               }
             />
+            <Route path="track/:claimId" element={<ClaimStatusPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

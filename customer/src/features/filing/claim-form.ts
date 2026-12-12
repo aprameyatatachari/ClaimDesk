@@ -73,8 +73,12 @@ export function validateDraft(draft: ClaimDraft, latestDate: string): DraftValid
     errors.description = "Describe the damage in at least 10 characters."
   }
 
-  if (!draft.garageId) {
+  if (draft.claimType !== "theft" && !draft.garageId) {
     errors.garageId = "Choose the garage handling the repair."
+  }
+
+  if (draft.claimType === "theft") {
+    return errors
   }
 
   const incomplete = draft.estimate.some((line) => {
@@ -89,8 +93,9 @@ export function validateDraft(draft: ClaimDraft, latestDate: string): DraftValid
 }
 
 export function draftToPayload(draft: ClaimDraft): ClaimCreateRequest {
+  const isTheft = draft.claimType === "theft"
   return {
-    garage_id: draft.garageId,
+    garage_id: isTheft ? null : draft.garageId,
     claim_type: draft.claimType,
     incident_date: draft.incidentDate,
     description: draft.description.trim(),
@@ -101,12 +106,14 @@ export function draftToPayload(draft: ClaimDraft): ClaimCreateRequest {
       cause: null,
     },
     documents_submitted: draft.documents.filter((document) => document !== "PHOTOS"),
-    estimate: draft.estimate
-      .filter((line) => line.item.trim() && line.amount.trim())
-      .map((line) => ({
-        item: line.item.trim(),
-        part_type: line.partType,
-        amount_inr: Math.max(0, Math.round(Number(line.amount))),
-      })),
+    estimate: isTheft
+      ? []
+      : draft.estimate
+          .filter((line) => line.item.trim() && line.amount.trim())
+          .map((line) => ({
+            item: line.item.trim(),
+            part_type: line.partType,
+            amount_inr: Math.max(0, Math.round(Number(line.amount))),
+          })),
   }
 }

@@ -34,11 +34,13 @@ export function ClaimListCard({ claim }: { claim: ClaimSummary }) {
       <div className="mt-4 grid gap-2 border-t border-border pt-3 text-sm text-muted-foreground sm:grid-cols-3">
         <span className="flex items-center gap-1.5">
           <Wrench aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">{claim.garage.name}</span>
+          <span className="truncate">{claim.garage?.name ?? "No garage"}</span>
         </span>
         <span className="flex items-center gap-1.5">
           <CarFront aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">{claim.garage.city}</span>
+          <span className="truncate">
+            {claim.garage?.city ?? "Vehicle reported stolen"}
+          </span>
         </span>
         <span className="sm:text-right">{formatInr(claim.garage_repair_estimate_inr)} estimate</span>
       </div>

@@ -5,6 +5,7 @@ import { api } from "@/shared/api/client"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card"
 import { useAsyncData } from "@/shared/lib/use-async-data"
 import { PolicyLookupForm } from "@/features/session/PolicyLookupForm"
+import { ClaimIdLookupForm } from "@/features/session/ClaimIdLookupForm"
 import { useSession } from "@/features/session/use-session"
 
 const steps = [
@@ -83,25 +84,41 @@ export function LookupPage() {
           </ol>
 
           <div className="rounded-xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
-            <strong className="font-medium text-foreground">Already filed?</strong> Verify the
-            policy again to reopen your claim and its public timeline.
+            <strong className="font-medium text-foreground">Already filed?</strong> Enter your
+            claim reference to see its status, or verify the policy again to reopen the full claim
+            and add evidence.
           </div>
         </section>
 
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>Find your policy</CardTitle>
-            <CardDescription>
-              Enter the policy number and the registration shown on the policy.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PolicyLookupForm
-              demoMode={config.data?.demo_mode ?? false}
-              onVerified={handleVerified}
-            />
-          </CardContent>
-        </Card>
+        <div className="space-y-5">
+          <Card className="shadow-sm">
+            <CardHeader>
+              <CardTitle>Find your policy</CardTitle>
+              <CardDescription>
+                Enter the policy number and the registration shown on the policy.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PolicyLookupForm
+                demoMode={config.data?.demo_mode ?? false}
+                onVerified={handleVerified}
+              />
+            </CardContent>
+          </Card>
+
+          <Card className="shadow-sm">
+            <CardHeader>
+              <CardTitle>Check a claim by reference</CardTitle>
+              <CardDescription>
+                Already have a claim number? See its status and public updates without entering the
+                policy details.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ClaimIdLookupForm />
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   )

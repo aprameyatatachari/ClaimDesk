@@ -79,6 +79,7 @@ export function ClaimDetailPage() {
   if (!claim.data) return null
 
   const detail = claim.data
+  const isTheft = detail.claim_type === "theft"
   const actionTarget =
     detail.next_action.type === "upload_photos"
       ? "#photos"
@@ -171,6 +172,7 @@ export function ClaimDetailPage() {
         owner={detail.next_action.owner}
         text={detail.next_action.text}
         actionTarget={actionTarget}
+        isTheft={isTheft}
       />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
@@ -189,13 +191,15 @@ export function ClaimDetailPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Camera aria-hidden="true" className="size-4 text-muted-foreground" />
-                Damage photos
+                {isTheft ? "CCTV or photos" : "Damage photos"}
                 <Badge variant="outline" className="h-5 px-1.5 text-[0.68rem] text-muted-foreground">
                   {detail.photos.length}
                 </Badge>
               </CardTitle>
               <CardDescription>
-                Clear photos of each damaged part help the reviewer approve the claim faster.
+                {isTheft
+                  ? "Upload screenshots from CCTV, dashcam, doorbell or parking footage showing the vehicle being taken."
+                  : "Clear photos of each damaged part help the reviewer approve the claim faster."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -267,9 +271,11 @@ export function ClaimDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Garage repair estimate</CardTitle>
+              <CardTitle>{isTheft ? "Vehicle value estimate" : "Garage repair estimate"}</CardTitle>
               <CardDescription>
-                The garage's gross estimate. This is not the approved settlement amount.
+                {isTheft
+                  ? "The insured value being assessed. This is not the approved settlement amount."
+                  : "The garage's gross estimate. This is not the approved settlement amount."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -314,7 +320,9 @@ export function ClaimDetailPage() {
                 </div>
               ) : (
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  No estimate has been recorded yet. The garage can share one with the claims team.
+                  {isTheft
+                    ? "No repair estimate has been recorded. A stolen vehicle is assessed on its insured value."
+                    : "No estimate has been recorded yet. The garage can share one with the claims team."}
                 </p>
               )}
             </CardContent>
@@ -332,14 +340,14 @@ export function ClaimDetailPage() {
                   <dt className="text-xs text-muted-foreground">Garage</dt>
                   <dd className="mt-0.5 flex items-center gap-1.5 text-foreground">
                     <Wrench aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                    {detail.garage.name}
+                    {detail.garage?.name ?? "None"}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">Location</dt>
                   <dd className="mt-0.5 flex items-center gap-1.5 text-foreground">
                     <MapPin aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                    {detail.garage.city}
+                    {detail.garage?.city ?? "Vehicle reported stolen"}
                   </dd>
                 </div>
               </dl>
@@ -377,22 +385,33 @@ export function ClaimDetailPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              <p className="text-sm font-medium text-foreground">{detail.garage.name}</p>
-              <p className="text-xs text-muted-foreground">{detail.garage.city}</p>
-              {detail.garage.network ? (
-                <Badge
-                  variant="outline"
-                  className="h-5 w-fit rounded-full border-success/25 bg-success-soft px-2 text-[0.68rem] font-medium text-success"
-                >
-                  Cashless network garage
-                </Badge>
+              {detail.garage ? (
+                <>
+                  <p className="text-sm font-medium text-foreground">{detail.garage.name}</p>
+                  <p className="text-xs text-muted-foreground">{detail.garage.city}</p>
+                  {detail.garage.network ? (
+                    <Badge
+                      variant="outline"
+                      className="h-5 w-fit rounded-full border-success/25 bg-success-soft px-2 text-[0.68rem] font-medium text-success"
+                    >
+                      Cashless network garage
+                    </Badge>
+                  ) : (
+                    <Badge
+                      variant="outline"
+                      className="h-5 w-fit rounded-full border-border bg-muted px-2 text-[0.68rem] font-medium text-muted-foreground"
+                    >
+                      Reimbursement garage
+                    </Badge>
+                  )}
+                </>
               ) : (
-                <Badge
-                  variant="outline"
-                  className="h-5 w-fit rounded-full border-border bg-muted px-2 text-[0.68rem] font-medium text-muted-foreground"
-                >
-                  Reimbursement garage
-                </Badge>
+                <>
+                  <p className="text-sm font-medium text-foreground">No garage</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    The vehicle is reported stolen, so no repair garage is involved.
+                  </p>
+                </>
               )}
             </CardContent>
           </Card>
@@ -423,10 +442,12 @@ function NextActionCard({
   owner,
   text,
   actionTarget,
+  isTheft,
 }: {
   owner: string | null
   text: string | null
   actionTarget: string | null
+  isTheft: boolean
 }) {
   const isCustomer = owner === "customer"
   return (
@@ -467,7 +488,11 @@ function NextActionCard({
         {isCustomer && actionTarget ? (
           <Button asChild size="sm" className="w-fit shrink-0">
             <a href={actionTarget}>
-              {actionTarget === "#photos" ? "Add photos" : "Check documents"}
+              {actionTarget === "#photos"
+                ? isTheft
+                  ? "Add CCTV evidence"
+                  : "Add photos"
+                : "Check documents"}
             </a>
           </Button>
         ) : null}

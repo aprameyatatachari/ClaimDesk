@@ -123,6 +123,10 @@ export function FileClaimPage() {
   const latestDate = settings.demo_today
   const claimTypeConfig = settings.claim_types.find((entry) => entry.value === draft.claimType)
   const requiredDocuments = claimTypeConfig?.required_documents ?? []
+  const isTheft = draft.claimType === "theft"
+  const documentsStep = isTheft ? 2 : 3
+  const photosStep = isTheft ? 3 : 5
+  const declarationsStep = isTheft ? 4 : 6
   const preferredGarageId =
     garageList.find((garage) => garage.network)?.garage_id ?? garageList[0]?.garage_id ?? ""
   const garageId = draft.garageId || preferredGarageId
@@ -193,8 +197,10 @@ export function FileClaimPage() {
         <div className="space-y-1.5">
           <h1 className="text-2xl font-semibold tracking-[-0.02em] sm:text-3xl">File a claim</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            A claims reviewer starts as soon as you send this. Add photos if you have them now; you
-            can always add more from the tracker.
+            A claims reviewer starts as soon as you send this.{" "}
+            {isTheft
+              ? "Add CCTV or dashcam screenshots if you have them now; you can always add more from the tracker."
+              : "Add photos if you have them now; you can always add more from the tracker."}
           </p>
         </div>
       </div>
@@ -308,73 +314,75 @@ export function FileClaimPage() {
             </div>
           </FormSection>
 
-          <FormSection
-            step={2}
-            title="Which garage is handling the repair?"
-            description="Choose the garage that gave you the estimate. Network garages support cashless repairs."
-          >
-            <div className="space-y-2">
-              <div
-                className="grid gap-2.5 sm:grid-cols-2"
-                role="radiogroup"
-                aria-label="Garage"
-                data-invalid={Boolean(errors.garageId)}
-              >
-                {garageList.map((garage: Garage) => {
-                  const selected = garageId === garage.garage_id
-                  return (
-                    <button
-                      key={garage.garage_id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => updateDraft({ garageId: garage.garage_id })}
-                      className={cn(
-                        "relative flex flex-col gap-1 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                        selected
-                          ? "border-primary bg-accent/60"
-                          : "border-border bg-card hover:border-primary/30 hover:bg-muted/40",
-                      )}
-                    >
-                      <span className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-medium text-foreground">{garage.name}</span>
-                        {selected ? (
-                          <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-                        ) : null}
-                      </span>
-                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <MapPin aria-hidden="true" className="size-3.5" />
-                        {garage.city}
-                      </span>
-                      {garage.network ? (
-                        <Badge
-                          variant="outline"
-                          className="mt-1 h-5 w-fit rounded-full border-success/25 bg-success-soft px-2 text-[0.68rem] font-medium text-success"
-                        >
-                          Cashless network
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className="mt-1 h-5 w-fit rounded-full border-border bg-muted px-2 text-[0.68rem] font-medium text-muted-foreground"
-                        >
-                          Reimbursement
-                        </Badge>
-                      )}
-                    </button>
-                  )
-                })}
+          {isTheft ? null : (
+            <FormSection
+              step={2}
+              title="Which garage is handling the repair?"
+              description="Choose the garage that gave you the estimate. Network garages support cashless repairs."
+            >
+              <div className="space-y-2">
+                <div
+                  className="grid gap-2.5 sm:grid-cols-2"
+                  role="radiogroup"
+                  aria-label="Garage"
+                  data-invalid={Boolean(errors.garageId)}
+                >
+                  {garageList.map((garage: Garage) => {
+                    const selected = garageId === garage.garage_id
+                    return (
+                      <button
+                        key={garage.garage_id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => updateDraft({ garageId: garage.garage_id })}
+                        className={cn(
+                          "relative flex flex-col gap-1 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          selected
+                            ? "border-primary bg-accent/60"
+                            : "border-border bg-card hover:border-primary/30 hover:bg-muted/40",
+                        )}
+                      >
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="text-sm font-medium text-foreground">{garage.name}</span>
+                          {selected ? (
+                            <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+                          ) : null}
+                        </span>
+                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                          <MapPin aria-hidden="true" className="size-3.5" />
+                          {garage.city}
+                        </span>
+                        {garage.network ? (
+                          <Badge
+                            variant="outline"
+                            className="mt-1 h-5 w-fit rounded-full border-success/25 bg-success-soft px-2 text-[0.68rem] font-medium text-success"
+                          >
+                            Cashless network
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="mt-1 h-5 w-fit rounded-full border-border bg-muted px-2 text-[0.68rem] font-medium text-muted-foreground"
+                          >
+                            Reimbursement
+                          </Badge>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+                {errors.garageId ? (
+                  <p className="text-xs text-destructive" role="alert">
+                    {errors.garageId}
+                  </p>
+                ) : null}
               </div>
-              {errors.garageId ? (
-                <p className="text-xs text-destructive" role="alert">
-                  {errors.garageId}
-                </p>
-              ) : null}
-            </div>
-          </FormSection>
+            </FormSection>
+          )}
 
           <FormSection
-            step={3}
+            step={documentsStep}
             title="Documents you can share"
             description="A short checklist based on the claim type."
           >
@@ -386,30 +394,36 @@ export function FileClaimPage() {
             />
           </FormSection>
 
-          <FormSection
-            step={4}
-            title="Garage repair estimate"
-            description="Add the garage's line items. Enter the gross amount quoted, before any deductions."
-          >
-            <EstimateLinesEditor
-              lines={draft.estimate}
-              partTypes={settings.part_types}
-              onChange={(estimate) => updateDraft({ estimate })}
-              error={errors.estimate}
-            />
-            <div className="mt-4 flex items-start gap-2 rounded-lg bg-info-soft px-3 py-2.5 text-xs leading-relaxed text-info">
-              <ReceiptText aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span>
-                The gross total is the sum of these lines. It is the garage's estimate, not the
-                approved amount.
-              </span>
-            </div>
-          </FormSection>
+          {isTheft ? null : (
+            <FormSection
+              step={4}
+              title="Garage repair estimate"
+              description="Add the garage's line items. Enter the gross amount quoted, before any deductions."
+            >
+              <EstimateLinesEditor
+                lines={draft.estimate}
+                partTypes={settings.part_types}
+                onChange={(estimate) => updateDraft({ estimate })}
+                error={errors.estimate}
+              />
+              <div className="mt-4 flex items-start gap-2 rounded-lg bg-info-soft px-3 py-2.5 text-xs leading-relaxed text-info">
+                <ReceiptText aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  The gross total is the sum of these lines. It is the garage's estimate, not the
+                  approved amount.
+                </span>
+              </div>
+            </FormSection>
+          )}
 
           <FormSection
-            step={5}
-            title="Damage photos"
-            description="Photos help the reviewer see the damage without a visit."
+            step={photosStep}
+            title={isTheft ? "CCTV footage or photos" : "Damage photos"}
+            description={
+              isTheft
+                ? "Screenshots of the vehicle being taken help the reviewer verify the theft."
+                : "Photos help the reviewer see the damage without a visit."
+            }
             id="photos"
           >
             <PhotoPicker
@@ -420,10 +434,20 @@ export function FileClaimPage() {
               disabled={submitting}
               hint={`JPEG, PNG or WebP. Up to ${formatFileSizeLabel(settings.max_upload_bytes)} each, ${settings.max_photos_per_claim} total.`}
             />
+            {isTheft ? (
+              <div className="mt-4 flex items-start gap-2 rounded-lg bg-info-soft px-3 py-2.5 text-xs leading-relaxed text-info">
+                <Camera aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  Upload screenshots from CCTV, dashcam, doorbell or parking footage if you have
+                  them. Clear frames showing the vehicle, number plate or the person taking it are
+                  useful evidence.
+                </span>
+              </div>
+            ) : null}
           </FormSection>
 
           <FormSection
-            step={6}
+            step={declarationsStep}
             title="Your declarations"
             description="These statements are recorded with the claim."
           >
@@ -471,10 +495,21 @@ export function FileClaimPage() {
                 />
                 <SummaryRow
                   label="Garage"
-                  value={selectedGarage ? `${selectedGarage.name}, ${selectedGarage.city}` : "Not chosen"}
+                  value={
+                    isTheft
+                      ? "None — vehicle reported stolen"
+                      : selectedGarage
+                        ? `${selectedGarage.name}, ${selectedGarage.city}`
+                        : "Not chosen"
+                  }
                 />
-                <SummaryRow label="Photos" value={`${photos.length} attached`} />
-                <SummaryRow label="Estimate" value={formatInr(totalEstimate)} strong />
+                <SummaryRow
+                  label={isTheft ? "CCTV/photos" : "Photos"}
+                  value={`${photos.length} attached`}
+                />
+                {isTheft ? null : (
+                  <SummaryRow label="Estimate" value={formatInr(totalEstimate)} strong />
+                )}
               </dl>
 
               <div className="mt-5 space-y-3 border-t border-border pt-4">

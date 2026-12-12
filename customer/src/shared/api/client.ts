@@ -1,6 +1,7 @@
 import type {
   ClaimCreateRequest,
   ClaimDetail,
+  ClaimStatusLookup,
   ClaimSummary,
   ClaimUpdateRequest,
   FiledClaim,
@@ -107,6 +108,10 @@ export const api = {
 
   getClaim(claimId: string) {
     return request<ClaimDetail>(`/api/customer/claims/${encodeURIComponent(claimId)}`)
+  },
+
+  getClaimStatus(claimId: string) {
+    return request<ClaimStatusLookup>(`/api/claims/${encodeURIComponent(claimId)}/status`)
   },
 
   uploadPhotos(claimId: string, files: File[]) {
