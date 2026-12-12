@@ -23,6 +23,8 @@ from app.features.automation import (
     EstimateLineFacts,
     PolicyFacts,
     evaluate_claim,
+    list_claim_flags,
+    list_outbox,
     load_existing_claims,
     missing_documents,
     store_evaluation,
@@ -329,7 +331,12 @@ def get_ops_claim(connection: sqlite3.Connection, claim_id: str) -> dict:
     if row is None:
         raise NotFoundError("Claim not found.")
     parts = _detail_parts(connection, row, include_internal=True, prefix=OPS_PHOTO_PREFIX)
-    return ops_detail(row, *parts)
+    return ops_detail(
+        row,
+        *parts,
+        flags=list_claim_flags(connection, claim_id),
+        notifications=list_outbox(connection, claim_id),
+    )
 
 
 def get_ops_queue(

@@ -197,6 +197,8 @@ class CustomerClaimDetail(CustomerClaimSummary):
     documents: list[DocumentOut]
     missing_documents: list[str]
     estimate_lines: list[EstimateLineOut]
+    estimated_payable_inr: int | None
+    decision_reason: str | None
     photos: list[PhotoOut]
     timeline: list[TimelineEventOut]
 
@@ -273,6 +275,17 @@ class OpsQueueResponse(BaseModel):
     counts_by_status: dict[str, int]
 
 
+class ClaimFlagOut(BaseModel):
+    flag: str
+    reason: str
+
+
+class OutboxOut(BaseModel):
+    template: str
+    recipient: str
+    created_at: str
+
+
 class OpsClaimDetail(BaseModel):
     claim_id: str
     policy: PolicySummary
@@ -292,6 +305,12 @@ class OpsClaimDetail(BaseModel):
     estimate_lines: list[EstimateLineOut]
     garage_repair_estimate_inr: int
     approved_amount_inr: int | None
+    estimated_payable_inr: int | None
+    ncb_at_stake_inr: int | None
+    decision_rule: str | None
+    decision_reason: str | None
+    flags: list[ClaimFlagOut]
+    notifications: list[OutboxOut]
     photos: list[PhotoOut]
     timeline: list[TimelineEventOut]
     created_at: str
@@ -311,6 +330,21 @@ class ConfigResponse(BaseModel):
 
 class ResetResponse(BaseModel):
     ok: bool
+
+
+class RunSlaRequest(BaseModel):
+    """The SLA job runs for this instant; it defaults to the current time."""
+
+    now: datetime | None = None
+
+
+class SlaActionOut(BaseModel):
+    claim_id: str
+    action: Literal["REMINDER_SENT", "AUTO_CLOSED", "SLA_BREACH"]
+
+
+class RunSlaResponse(BaseModel):
+    actions: list[SlaActionOut]
 
 
 def _assert_domain_vocabulary() -> None:

@@ -88,16 +88,18 @@ The 13 seed claims keep their supplied IDs, statuses, dates and `approved_amount
 3. File a claim: type, incident date, what happened, garage, repair-estimate lines, document checklist, optional photos, declarations. The gross estimate is the sum of lines and is clearly labelled as the garage's estimate, not the approved amount. Theft claims skip the garage and estimate steps because the vehicle is missing.
 4. Open a claim: public timeline (internal notes never appear), damage photo gallery, add photos later with retry after a failed upload, document checklist, estimate table, policy/garage/record details.
 5. Check a claim by reference: status, next action and public timeline only — no policyholder, vehicle, photo, description or internal data. Theft filers are prompted to upload CCTV, dashcam or doorbell screenshots showing the vehicle being taken.
-6. Refresh on focus and via a manual button; no websockets, so the demo is honest about when data was last read.
+6. Claim detail shows the estimated payout with a plain-language reason from the engine, next to the garage's gross estimate.
+7. Refresh on focus and via a manual button; no websockets, so the demo is honest about when data was last read.
 
 **Ops (`:3001`)**
 
 1. Queue, oldest submission first by default: search claim/policy/registration/holder, filter by status or claim type, switch to newest, see status counts. Dense table on desktop, cards on small screens.
 2. Claim detail: declared facts, documents (required vs received vs derived), estimate lines + gross total, uploaded photos, and the full audit trail including internal notes.
 3. Review form: change status, set the next action owner/type/text, add a public message, add an internal note. One save creates one `STATUS_CHANGED`/`ACTION_UPDATED`/`MESSAGE_ADDED`/`INTERNAL_NOTE` event; changing status resets reminder counters and sends a default public message when none is given.
-4. Reset demo (confirmation dialog): restores the 13 seed claims and deletes claims, photos, events and sessions created since. Only available when `DEMO_MODE=true`.
+4. Engine decision card: the rule that fired (for example `R7`), its reason, the estimated payout, NCB at stake, flags with reasons, and the notifications queued for the customer. Claims filed before automation show that a reviewer set their status by hand.
+5. Reset demo (confirmation dialog): restores the 13 seed claims and deletes claims, photos, events and sessions created since. Only available when `DEMO_MODE=true`.
 
-New claims are triaged on filing: the rules engine checks documents, computes flags and the estimated payout, and stores the status, next action, flags and customer notifications in the same transaction. After that, status only moves when a human moves it. There is no SLA job or reminder sender yet.
+New claims are triaged on filing: the rules engine checks documents, computes flags and the estimated payout, and stores the status, next action, flags and customer notifications in the same transaction. The SLA job (called with a `now`, on demand) sends reminders, auto-closes silent claims and alerts ops on review breaches. Notification delivery stays out of scope: the outbox records what *would* be sent.
 
 ## API
 
@@ -278,12 +280,18 @@ curl -X PATCH http://localhost:8000/api/ops/claims/CL-0111 \
 | Method | Path | Request | Response |
 | --- | --- | --- | --- |
 | `POST` | `/api/admin/reset` | optional `{}` | `{"ok": true}`; `404` outside demo mode |
+| `POST` | `/api/admin/run-sla` | `{"now": "2026-12-12T18:00:00"}`, `now` optional | `{"actions": [{"claim_id", "action"}]}` |
 
 ```bash
 curl -X POST http://localhost:8000/api/admin/reset -H "Content-Type: application/json" -d '{}'
+
+curl -X POST http://localhost:8000/api/admin/run-sla -H "Content-Type: application/json" \
+  -d '{"now":"2026-12-12T18:00:00"}'
 ```
 
 Reset restores the 13 seed claims exactly as supplied (statuses, timestamps, reminder counters, approved amounts, seed IDs) and deletes every claim, photo, event and session created in the demo.
+
+`run-sla` applies the B5 playbook for one instant: `REMINDER_SENT` for `DOCS_PENDING` claims due a reminder (72 hours since the last contact, fewer than 3 sent), `AUTO_CLOSED` after 3 reminders plus 15 days of silence, and `SLA_BREACH` to the ops lead when a claim sits in review past 48 hours. Breach alerts fire once per review stint; reminders and auto-close are naturally one-shot. Every action writes its outbox row and audit event in the same transaction.
 
 ## Configuration
 
@@ -304,7 +312,7 @@ Copy `.env.example` to `.env` and change what you need. Docker Compose reads it;
 ## Checks
 
 ```bash
-cd backend && uv run pytest                 # 68 tests
+cd backend && uv run pytest                 # 79 tests
 cd backend && uv run ruff check app tests
 cd backend && uv run ruff format --check app tests
 
@@ -312,15 +320,15 @@ cd customer && npm run lint && npm test && npm run build
 cd ops && npm run lint && npm test && npm run build
 ```
 
-The backend suite covers seeding/reset, queue filters and ordering, session scoping, filing (both request shapes), duplicate IDs, photo validation and serving, timeline visibility, PATCH behaviour, the pricing math, the B1/B2/B3 rules, and the seven supplied practice claims end to end. Frontend tests cover filing validation/payload conversion and the ops PATCH builder.
+The backend suite covers seeding/reset, queue filters and ordering, session scoping, filing (both request shapes), duplicate IDs, photo validation and serving, timeline visibility, PATCH behaviour, the pricing math, the B1/B2/B3 rules, the SLA boundaries, and the seven supplied practice claims end to end. Frontend tests cover filing validation/payload conversion and the ops PATCH builder.
 
 ## Scope: Level 1 flows plus Level 2 phases 1–3
 
-Built: two apps, one backend, SQLite persistence, the 13 supplied claims, policy+registration session, filing, photo upload with validation, derived documents, public timeline, internal notes, manual status/next-action updates, audit events, queue search/filter/sort, demo reset. The Level 2 rules engine adds B1 document checks, B2 flags, B3 triage, depreciation/IDV/NCB payout math, persisted flags and a notification outbox, all applied to newly filed claims in one transaction.
+Built: two apps, one backend, SQLite persistence, the 13 supplied claims, policy+registration session, filing, photo upload with validation, derived documents, public timeline, internal notes, manual status/next-action updates, audit events, queue search/filter/sort, demo reset. The Level 2 rules engine adds B1 document checks, B2 flags, B3 triage, depreciation/IDV/NCB payout math, persisted flags, a notification outbox and the B5 SLA job, applied to newly filed claims in one transaction. Ops sees the engine's decision and why; customers see the payout estimate.
 
-Deliberately not built yet (Level 2 phases 4+): the SLA cron job and reminders, notification delivery, automation fields in the customer/ops screens, claim assignment, reporting, and auth/roles beyond the demo session.
+Deliberately not built yet: notification delivery, claim assignment, reporting, and auth/roles beyond the demo session.
 
-The supplied `check_practice.py` also calls `POST /api/admin/run-sla`, which belongs to phase 4. The filing portion of the contract now matches the supplied practice expectations; the checker itself will still fail on that missing endpoint until phase 4 lands.
+The supplied `check_practice.py` now passes all 7 practice claims, including the `POST /api/admin/run-sla` call. The SLA job runs on demand with a given `now` (the contract's shape); there is no background scheduler, so a cron or the demo operator can poll the endpoint — repeat calls never repeat actions.
 
 ## Repository layout
 

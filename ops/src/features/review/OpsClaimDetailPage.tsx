@@ -32,6 +32,7 @@ import { PageLoading } from "@/shared/components/PageLoading"
 import { StatusBadge } from "@/shared/components/StatusBadge"
 import { OpsTimeline } from "@/features/review/OpsTimeline"
 import { ReviewPanel } from "@/features/review/ReviewPanel"
+import { AutomationCard } from "@/features/review/AutomationCard"
 
 export function OpsClaimDetailPage() {
   const { claimId = "" } = useParams()
@@ -102,6 +103,8 @@ export function OpsClaimDetailPage() {
       </div>
 
       <CurrentAction detail={detail} />
+
+      <AutomationCard detail={detail} />
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
         <div className="space-y-4">

@@ -105,7 +105,10 @@ export interface ClaimDetail extends ClaimSummary {
   description: string
   policy: Policy
   documents: DocumentStatus[]
+  missing_documents: string[]
   estimate_lines: EstimateLine[]
+  estimated_payable_inr: number | null
+  decision_reason: string | null
   photos: Photo[]
   timeline: TimelineEvent[]
 }
@@ -192,13 +195,31 @@ export interface OpsClaimDetail {
     cause: string | null
   }
   documents: DocumentStatus[]
+  missing_documents: string[]
   estimate_lines: EstimateLine[]
   garage_repair_estimate_inr: number
   approved_amount_inr: number | null
+  estimated_payable_inr: number | null
+  ncb_at_stake_inr: number | null
+  decision_rule: string | null
+  decision_reason: string | null
+  flags: ClaimFlag[]
+  notifications: OutboxNotification[]
   photos: Photo[]
   timeline: TimelineEvent[]
   created_at: string
   updated_at: string
+}
+
+export interface ClaimFlag {
+  flag: string
+  reason: string
+}
+
+export interface OutboxNotification {
+  template: string
+  recipient: string
+  created_at: string
 }
 
 export interface ClaimUpdateRequest {
