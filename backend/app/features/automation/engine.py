@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from app.domain import REQUIRED_DOCUMENTS
+from app.domain import DOCUMENT_LABELS, REQUIRED_DOCUMENTS
 from app.features.automation.models import ClaimEvaluation, ClaimFacts, ExistingClaim
 from app.features.automation.notifications import new_claim_notifications
 from app.features.automation.pricing import (
@@ -176,7 +176,11 @@ def evaluate_claim(facts: ClaimFacts, existing_claims: list[ExistingClaim]) -> C
     elif missing:
         status = "DOCS_PENDING"
         rule = "R3"
-        reason = "Missing required documents: " + ", ".join(missing) + "."
+        reason = (
+            "Missing required documents: "
+            + ", ".join(DOCUMENT_LABELS.get(code, code.lower()) for code in missing)
+            + "."
+        )
     elif (
         facts.claim_type == "theft" or "TOTAL_LOSS_CANDIDATE" in reasons or "HIGH_VALUE" in reasons
     ):
@@ -207,7 +211,10 @@ def evaluate_claim(facts: ClaimFacts, existing_claims: list[ExistingClaim]) -> C
     elif payout <= FAST_TRACK_PAYOUT_CEILING_INR and facts.garage_network:
         status = "FAST_TRACK_APPROVED"
         rule = "R7"
-        reason = "The payout is ₹25,000 or less and the garage is in the network."
+        reason = (
+            f"The payout is ₹{payout:,}, within the ₹{FAST_TRACK_PAYOUT_CEILING_INR:,} "
+            "fast-track limit, and the garage is in the network."
+        )
     else:
         status = "MANUAL_REVIEW"
         rule = "R8"
