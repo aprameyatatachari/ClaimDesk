@@ -14,6 +14,9 @@ The one thing that the product does better than a typical claim form is that it 
 
 *A rough sketch of the customer screen and the ops screen (ASCII, a photo of paper, or a link). What's the single most important thing on each?*
 The most important thing on the customer screen is the ability to upload documents easily and also revisit the documents to upload more at a later stage. The most important thing on the ops screen are the tags that are added to the claims in the claim queue which allows them to quickly make a decision and save some time. 
+<img width="1842" height="878" alt="image" src="https://github.com/user-attachments/assets/28e40343-033a-4ac6-9ac7-23ca8d0ab13e" />
+<img width="1691" height="886" alt="image" src="https://github.com/user-attachments/assets/0e144c63-6a9f-49a6-bc57-6adcf9b1d72f" />
+
 ## **4\. My assumptions**
 
 *2–3 things in the rules or brief that are ambiguous. What are your assumptions?*
