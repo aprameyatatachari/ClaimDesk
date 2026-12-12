@@ -44,8 +44,10 @@ def test_upload_stores_photo_derives_document_and_returns_action(
     body = response.json()
     assert len(body["photos"]) == 1
     assert body["photos"][0]["media_type"] == "image/png"
-    assert body["next_action"]["owner"] == "ops"
-    assert body["next_action"]["type"] == "review_claim"
+    assert body["status"] == "DOCS_PENDING"
+    assert body["next_action"]["owner"] == "customer"
+    assert body["next_action"]["type"] == "provide_documents"
+    assert "Registration certificate" in body["next_action"]["text"]
 
     detail = verified_client.get(f"/api/customer/claims/{claim_id}").json()
     photo_document = next(
@@ -54,6 +56,36 @@ def test_upload_stores_photo_derives_document_and_returns_action(
     assert photo_document["submitted"] is True
     assert photo_document["source"] == "derived"
     assert any(event["event_type"] == "PHOTOS_UPLOADED" for event in detail["timeline"])
+
+
+def test_photo_upload_completes_documents_and_hands_back_to_ops(
+    verified_client: TestClient,
+) -> None:
+    created = verified_client.post(
+        "/api/claims",
+        json={
+            "policy_no": None,
+            "garage_id": "G-01",
+            "claim_type": "accident",
+            "incident_date": "2026-12-02",
+            "description": "Rear bumper cracked in a parking lot.",
+            "documents_submitted": ["RC", "DRIVING_LICENCE", "REPAIR_ESTIMATE"],
+            "estimate": [{"item": "Rear bumper", "part_type": "plastic", "amount_inr": 5000}],
+        },
+    ).json()
+    assert created["status"] == "DOCS_PENDING"
+    assert created["missing_documents"] == ["PHOTOS"]
+
+    response = verified_client.post(
+        f"/api/customer/claims/{created['claim_id']}/photos",
+        files=[("files", ("rear-bumper.png", png_bytes(), "image/png"))],
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "MANUAL_REVIEW"
+    assert body["next_action"]["owner"] == "ops"
+    assert body["next_action"]["type"] == "review_claim"
 
 
 def test_customer_and_ops_can_both_read_stored_bytes(

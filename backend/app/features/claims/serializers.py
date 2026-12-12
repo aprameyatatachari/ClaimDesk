@@ -14,6 +14,17 @@ from app.domain import (
 )
 
 
+def missing_documents(claim_type: str, documents: list[dict]) -> list[str]:
+    """List the B1 documents that are still absent from a claim."""
+
+    submitted = {document["document_type"] for document in documents if document["submitted"]}
+    return [
+        document_type
+        for document_type in REQUIRED_DOCUMENTS.get(claim_type, ())
+        if document_type not in submitted
+    ]
+
+
 def paise_to_inr(amount_paise: int) -> int:
     """Convert stored paise to whole rupees for the API contract."""
 
@@ -181,6 +192,7 @@ def customer_detail(
         "description": row["description"],
         "policy": policy_summary_from_claim(row),
         "documents": documents,
+        "missing_documents": missing_documents(row["claim_type"], documents),
         "estimate_lines": estimate_lines,
         "photos": photos,
         "timeline": timeline,
@@ -254,6 +266,7 @@ def ops_detail(
             "cause": row["incident_cause"],
         },
         "documents": documents,
+        "missing_documents": missing_documents(row["claim_type"], documents),
         "estimate_lines": estimate_lines,
         "garage_repair_estimate_inr": paise_to_inr(row["estimate_paise"]),
         "approved_amount_inr": row["approved_amount_inr"],

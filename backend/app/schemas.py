@@ -10,7 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.domain import CLAIM_TYPES, DOCUMENT_TYPES, PART_TYPES, STATUSES
 
 ClaimType = Literal["accident", "theft", "flood", "glass"]
-PartType = Literal["plastic", "rubber", "fibreglass", "glass", "paint", "labour", "metal"]
+PartType = Literal[
+    "plastic",
+    "rubber",
+    "fibreglass",
+    "glass",
+    "paint",
+    "labour",
+    "metal",
+    "total",
+]
 DocumentType = Literal["RC", "DRIVING_LICENCE", "REPAIR_ESTIMATE", "PHOTOS", "FIR", "BOTH_KEYS"]
 ClaimStatus = Literal[
     "MANUAL_REVIEW",
@@ -186,6 +195,7 @@ class CustomerClaimDetail(CustomerClaimSummary):
     description: str
     policy: PolicySummary
     documents: list[DocumentOut]
+    missing_documents: list[str]
     estimate_lines: list[EstimateLineOut]
     photos: list[PhotoOut]
     timeline: list[TimelineEventOut]
@@ -194,6 +204,10 @@ class CustomerClaimDetail(CustomerClaimSummary):
 class FiledClaimResponse(BaseModel):
     claim_id: str
     status: str
+    flags: list[str]
+    estimated_payable_inr: int
+    missing_documents: list[str]
+    notifications: list[str]
     status_label: str
     next_action: NextActionOut
     policy_no: str
@@ -274,6 +288,7 @@ class OpsClaimDetail(BaseModel):
     next_action: NextActionOut
     declarations: dict[str, str | bool | None]
     documents: list[DocumentOut]
+    missing_documents: list[str]
     estimate_lines: list[EstimateLineOut]
     garage_repair_estimate_inr: int
     approved_amount_inr: int | None
@@ -304,7 +319,8 @@ def _assert_domain_vocabulary() -> None:
     assert set(CLAIM_TYPES) == set(ClaimType.__args__)  # type: ignore[attr-defined]
     assert set(STATUSES) == set(ClaimStatus.__args__)  # type: ignore[attr-defined]
     assert set(DOCUMENT_TYPES) == set(DocumentType.__args__)  # type: ignore[attr-defined]
-    assert set(PART_TYPES) == set(PartType.__args__)  # type: ignore[attr-defined]
+    assert set(PART_TYPES).issubset(set(PartType.__args__))  # type: ignore[attr-defined]
+    assert set(PartType.__args__) - set(PART_TYPES) == {"total"}  # type: ignore[attr-defined]
 
 
 _assert_domain_vocabulary()

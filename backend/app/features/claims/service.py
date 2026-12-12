@@ -5,17 +5,28 @@ from __future__ import annotations
 import sqlite3
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 from app.clock import now_naive
 from app.config import Settings
 from app.db import transaction
 from app.domain import (
     CLAIM_FILED_PUBLIC_MESSAGE,
+    DOCUMENT_LABELS,
     STATUS_PUBLIC_MESSAGES,
     UPLOAD_RECEIVED_PUBLIC_MESSAGE,
 )
 from app.errors import ConflictError, NotFoundError, UploadTooLargeError, ValidationError
+from app.features.automation import (
+    ClaimEvaluation,
+    ClaimFacts,
+    EstimateLineFacts,
+    PolicyFacts,
+    evaluate_claim,
+    load_existing_claims,
+    missing_documents,
+    store_evaluation,
+)
 from app.features.claims import repository
 from app.features.claims.photo_validation import (
     PhotoValidationError,
@@ -57,6 +68,79 @@ def _clean_timestamp(value: datetime | None) -> str:
     return value.replace(tzinfo=None, microsecond=0).isoformat()
 
 
+def _policy_facts(policy: sqlite3.Row) -> PolicyFacts:
+    return PolicyFacts(
+        policy_id=policy["policy_id"],
+        policy_no=policy["policy_no"],
+        idv_inr=policy["idv_inr"],
+        start_date=date.fromisoformat(policy["start_date"]),
+        end_date=date.fromisoformat(policy["end_date"]),
+        first_registration_date=date.fromisoformat(policy["first_registration_date"]),
+        zero_dep_addon=bool(policy["zero_dep_addon"]),
+        ncb_percent=policy["ncb_percent"],
+        base_od_premium_inr=policy["base_od_premium_inr"],
+    )
+
+
+def _claim_facts(
+    payload: ClaimCreate,
+    policy: sqlite3.Row,
+    garage: sqlite3.Row | None,
+    reported_at: str,
+    claim_id: str | None,
+) -> ClaimFacts:
+    return ClaimFacts(
+        claim_id=claim_id,
+        policy=_policy_facts(policy),
+        claim_type=payload.claim_type,
+        incident_date=payload.incident_date,
+        reported_date=datetime.fromisoformat(reported_at).date(),
+        garage_network=bool(garage["network"]) if garage is not None else False,
+        documents_submitted=frozenset(payload.documents_submitted),
+        estimate=tuple(
+            EstimateLineFacts(item=line.item, part_type=line.part_type, amount_inr=line.amount_inr)
+            for line in payload.estimate
+        ),
+        driver_had_valid_licence=payload.declarations.driver_had_valid_licence,
+        alcohol_involved=payload.declarations.alcohol_involved,
+        commercial_use=payload.declarations.commercial_use,
+        cause=payload.declarations.cause,
+    )
+
+
+def _documents_action(missing: tuple[str, ...], claim_type: str) -> tuple[str, str, str]:
+    missing_labels = ", ".join(DOCUMENT_LABELS.get(document, document) for document in missing)
+    text = f"Upload the missing documents: {missing_labels}."
+    if claim_type == "theft":
+        text += " Add CCTV, dashcam or doorbell footage showing the vehicle being taken."
+    return "customer", "provide_documents", text
+
+
+def _next_action(
+    evaluation: ClaimEvaluation, claim_type: str
+) -> tuple[str | None, str | None, str | None]:
+    if evaluation.status == "DOCS_PENDING":
+        return _documents_action(evaluation.missing_documents, claim_type)
+    if evaluation.status == "CUSTOMER_CONFIRMATION_PENDING":
+        return (
+            "customer",
+            "confirm_ncb",
+            "The no-claim bonus at stake is higher than the estimated payout. "
+            "Tell us whether you want to proceed.",
+        )
+    if evaluation.status == "MANUAL_REVIEW":
+        return "ops", "review_claim", "Review the evidence and decide the next step."
+    if evaluation.status == "SENIOR_REVIEW":
+        return "ops", "review_claim", "Review the claim; it needs a senior decision."
+    if evaluation.status == "REJECT_RECOMMENDED":
+        return (
+            "ops",
+            "review_claim",
+            "Confirm the rejection recommendation. No customer message has been sent.",
+        )
+    return None, None, None
+
+
 def _resolve_policy(
     connection: sqlite3.Connection,
     payload: ClaimCreate,
@@ -81,7 +165,7 @@ def create_claim(
     session_policy: sqlite3.Row | None,
     now: datetime | None = None,
 ) -> dict:
-    """File a claim in MANUAL_REVIEW and record its first public event."""
+    """File a claim, run the Level 2 rules and record the first public event."""
 
     policy = _resolve_policy(connection, payload, session_policy)
     # A stolen vehicle has no repairing garage, even if a caller sends one.
@@ -92,19 +176,21 @@ def create_claim(
 
     timestamp = _clean_timestamp(now)
     reported_at = _clean_timestamp(payload.reported_at) if payload.reported_at else timestamp
-    documents = [doc for doc in dict.fromkeys(payload.documents_submitted) if doc != "PHOTOS"]
-    next_owner = "customer"
-    next_type = "upload_photos"
-    next_text = (
-        "Add CCTV, dashcam or phone screenshots of the theft so the reviewer can assess your claim."
-        if payload.claim_type == "theft"
-        else "Add photos of the damage so the reviewer can assess your claim."
-    )
+    documents = list(dict.fromkeys(payload.documents_submitted))
 
     with transaction(connection):
         claim_id = payload.claim_id or repository.allocate_claim_id(connection)
         if repository.claim_exists(connection, claim_id):
             raise ConflictError(f"Claim {claim_id} already exists.")
+
+        evaluation = evaluate_claim(
+            _claim_facts(payload, policy, garage, reported_at, claim_id),
+            load_existing_claims(connection, policy["policy_id"], claim_id),
+        )
+        next_owner, next_type, next_text = _next_action(evaluation, payload.claim_type)
+        approved_amount = (
+            evaluation.estimated_payable_inr if evaluation.status == "FAST_TRACK_APPROVED" else None
+        )
 
         connection.execute(
             """
@@ -113,9 +199,10 @@ def create_claim(
                 description, status, status_updated_at, next_action_owner, next_action_type,
                 next_action_text, driver_had_valid_licence, alcohol_involved, commercial_use,
                 incident_cause, reminders_sent, last_reminder_at, approved_amount_inr,
+                estimated_payable_inr, ncb_at_stake_inr, decision_rule, decision_reason,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'MANUAL_REVIEW', ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL,
-                      NULL, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?,
+                      ?, ?)
             """,
             (
                 claim_id,
@@ -125,6 +212,7 @@ def create_claim(
                 payload.incident_date.isoformat(),
                 reported_at,
                 payload.description,
+                evaluation.status,
                 timestamp,
                 next_owner,
                 next_type,
@@ -133,6 +221,11 @@ def create_claim(
                 int(payload.declarations.alcohol_involved),
                 int(payload.declarations.commercial_use),
                 payload.declarations.cause,
+                approved_amount,
+                evaluation.estimated_payable_inr,
+                evaluation.ncb_at_stake_inr,
+                evaluation.decision_rule,
+                evaluation.decision_reason,
                 timestamp,
                 timestamp,
             ),
@@ -153,13 +246,14 @@ def create_claim(
                 """,
                 (claim_id, line_no, line.item, line.part_type, line.amount_inr * 100),
             )
+        store_evaluation(connection, claim_id, evaluation, timestamp)
         repository.insert_event(
             connection,
             claim_id,
             timestamp,
             "customer",
             "CLAIM_FILED",
-            to_status="MANUAL_REVIEW",
+            to_status=evaluation.status,
             public_message=f"{CLAIM_FILED_PUBLIC_MESSAGE} Reference {claim_id}.",
         )
 
@@ -169,6 +263,10 @@ def create_claim(
     return {
         "claim_id": row["claim_id"],
         "status": row["status"],
+        "flags": list(evaluation.flags),
+        "estimated_payable_inr": evaluation.estimated_payable_inr,
+        "missing_documents": list(evaluation.missing_documents),
+        "notifications": [draft.template for draft in evaluation.notifications],
         "status_label": claim_summary(row)["status_label"],
         "next_action": {
             "owner": row["next_action_owner"],
@@ -318,17 +416,36 @@ def add_photos(
             "PHOTOS_UPLOADED",
             public_message=UPLOAD_RECEIVED_PUBLIC_MESSAGE,
         )
-        if row["next_action_owner"] == "customer" and row["next_action_type"] == "upload_photos":
+        documents = frozenset(
+            document["document_type"]
+            for document in repository.list_documents(connection, claim_id)
+        )
+        remaining = missing_documents(row["claim_type"], documents)
+        if row["status"] == "DOCS_PENDING" and remaining:
+            owner, action_type, action_text = _documents_action(remaining, row["claim_type"])
             connection.execute(
                 """
-                UPDATE claims SET next_action_owner = 'ops', next_action_type = 'review_claim',
+                UPDATE claims SET next_action_owner = ?, next_action_type = ?,
                     next_action_text = ?, updated_at = ?
+                WHERE claim_id = ?
+                """,
+                (owner, action_type, action_text, timestamp, claim_id),
+            )
+        elif row["status"] == "DOCS_PENDING":
+            connection.execute(
+                """
+                UPDATE claims SET status = 'MANUAL_REVIEW', status_updated_at = ?,
+                    reminders_sent = 0, last_reminder_at = NULL, next_action_owner = 'ops',
+                    next_action_type = 'review_claim', next_action_text = ?,
+                    decision_rule = 'R3', decision_reason = 'Required documents are complete.',
+                    updated_at = ?
                 WHERE claim_id = ?
                 """,
                 (
                     "Evidence received. The reviewer will check the theft claim."
                     if row["claim_type"] == "theft"
                     else "Photos received. The reviewer will check the damage.",
+                    timestamp,
                     timestamp,
                     claim_id,
                 ),

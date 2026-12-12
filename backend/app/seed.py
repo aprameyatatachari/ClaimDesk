@@ -314,6 +314,8 @@ def reset_database(connection: Any, data_dir: Path) -> None:
 
     with transaction(connection):
         connection.execute("DELETE FROM customer_sessions")
+        connection.execute("DELETE FROM notification_outbox")
+        connection.execute("DELETE FROM claim_flags")
         connection.execute("DELETE FROM claim_events")
         connection.execute("DELETE FROM claim_photos")
         connection.execute("DELETE FROM estimate_lines")

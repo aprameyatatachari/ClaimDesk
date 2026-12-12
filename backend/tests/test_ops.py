@@ -40,30 +40,28 @@ def test_status_change_creates_public_and_internal_audit_trail(
     update = verified_client.patch(
         f"/api/ops/claims/{claim_id}",
         json={
-            "status": "DOCS_PENDING",
-            "next_action_owner": "customer",
-            "next_action_type": "upload_photos",
-            "next_action_text": "Upload a photo of the boot lid.",
-            "public_message": "We need one more photo before we can review the damage.",
+            "status": "MANUAL_REVIEW",
+            "next_action_owner": "ops",
+            "next_action_type": "review_claim",
+            "next_action_text": "Review the boot lid photo.",
+            "public_message": "We are reviewing the damage evidence.",
             "internal_note": "The current photo only shows the side panel.",
         },
     )
 
     assert update.status_code == 200, update.text
     ops_body = update.json()
-    assert ops_body["status"] == "DOCS_PENDING"
-    assert ops_body["next_action"]["type"] == "upload_photos"
+    assert ops_body["status"] == "MANUAL_REVIEW"
+    assert ops_body["next_action"]["type"] == "review_claim"
     latest = ops_body["timeline"][-1]
     assert latest["event_type"] == "STATUS_CHANGED"
     assert latest["internal_note"] == "The current photo only shows the side panel."
 
     customer_body = verified_client.get(f"/api/customer/claims/{claim_id}").json()
-    assert customer_body["status"] == "DOCS_PENDING"
-    assert customer_body["next_action"]["text"] == "Upload a photo of the boot lid."
+    assert customer_body["status"] == "MANUAL_REVIEW"
+    assert customer_body["next_action"]["text"] == "Review the boot lid photo."
     customer_latest = customer_body["timeline"][-1]
-    assert customer_latest["public_message"] == (
-        "We need one more photo before we can review the damage."
-    )
+    assert customer_latest["public_message"] == "We are reviewing the damage evidence."
     assert customer_latest["internal_note"] is None
 
 
