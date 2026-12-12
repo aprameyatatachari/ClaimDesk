@@ -40,8 +40,9 @@ from app.features.claims.photo_validation import (
 )
 from app.features.claims.serializers import (
     claim_status,
-    claim_summary,
     customer_detail,
+    customer_next_action,
+    customer_summary,
     ops_detail,
     ops_queue_row,
     serialize_documents,
@@ -402,12 +403,8 @@ def create_claim(
         "estimated_payable_inr": evaluation.estimated_payable_inr,
         "missing_documents": list(evaluation.missing_documents),
         "notifications": [draft.template for draft in evaluation.notifications],
-        "status_label": claim_summary(row)["status_label"],
-        "next_action": {
-            "owner": row["next_action_owner"],
-            "type": row["next_action_type"],
-            "text": row["next_action_text"],
-        },
+        "status_label": customer_summary(row)["status_label"],
+        "next_action": customer_next_action(row),
         "policy_no": policy["policy_no"],
         "garage": garage_summary(garage) if garage is not None else None,
         "created_at": row["created_at"],
@@ -415,9 +412,9 @@ def create_claim(
 
 
 def list_customer_claims(connection: sqlite3.Connection, policy_id: str) -> list[dict]:
-    """Return the verified policy's claims, newest first."""
+    """Return the verified policy's claims, newest first, without internal states."""
 
-    return [claim_summary(row) for row in repository.list_customer_claims(connection, policy_id)]
+    return [customer_summary(row) for row in repository.list_customer_claims(connection, policy_id)]
 
 
 def _detail_parts(
@@ -591,12 +588,8 @@ def add_photos(
     return {
         "claim_id": claim_id,
         "status": refreshed["status"],
-        "status_label": claim_summary(refreshed)["status_label"],
-        "next_action": {
-            "owner": refreshed["next_action_owner"],
-            "type": refreshed["next_action_type"],
-            "text": refreshed["next_action_text"],
-        },
+        "status_label": customer_summary(refreshed)["status_label"],
+        "next_action": customer_next_action(refreshed),
         "photos": photos,
     }
 
@@ -702,12 +695,8 @@ def add_document(
         "document_type": document_type,
         "file_id": file_id,
         "status": refreshed["status"],
-        "status_label": claim_summary(refreshed)["status_label"],
-        "next_action": {
-            "owner": refreshed["next_action_owner"],
-            "type": refreshed["next_action_type"],
-            "text": refreshed["next_action_text"],
-        },
+        "status_label": customer_summary(refreshed)["status_label"],
+        "next_action": customer_next_action(refreshed),
         "missing_documents": missing_from_documents(
             refreshed["claim_type"],
             serialize_documents(

@@ -41,6 +41,40 @@ def next_action(row: sqlite3.Row) -> dict:
     }
 
 
+# The rejection recommendation is an internal triage outcome for a human to
+# confirm; to the customer the claim is simply still being reviewed.
+CUSTOMER_STATUS_LABELS: dict[str, str] = {
+    "REJECT_RECOMMENDED": "In review",
+}
+
+CUSTOMER_REVIEW_TEXT = "The claims team is reviewing your claim. No action is needed from you."
+
+
+def customer_status_label(status: str) -> str:
+    """Return the status name a customer may see, without internal states."""
+
+    return CUSTOMER_STATUS_LABELS.get(status, status_label(status))
+
+
+def customer_next_action(row: sqlite3.Row) -> dict:
+    """Build the next action for the customer, hiding ops-facing instructions.
+
+    Ops action text such as "Confirm the rejection recommendation" is an
+    internal instruction and must never reach the customer.
+    """
+
+    owner = row["next_action_owner"]
+    if owner == "customer":
+        return {
+            "owner": owner,
+            "type": row["next_action_type"],
+            "text": row["next_action_text"],
+        }
+    if owner is None:
+        return {"owner": None, "type": None, "text": None}
+    return {"owner": "ops", "type": row["next_action_type"], "text": CUSTOMER_REVIEW_TEXT}
+
+
 def policy_summary_from_claim(row: sqlite3.Row) -> dict:
     """Build a policy summary from the aliased claim query."""
 
@@ -179,7 +213,7 @@ def serialize_public_events(rows: list[sqlite3.Row]) -> list[dict]:
 
 
 def claim_summary(row: sqlite3.Row) -> dict:
-    """Build the shared claim summary used by both lists and details."""
+    """Build the shared claim summary used by ops lists and details."""
 
     return {
         "claim_id": row["claim_id"],
@@ -189,6 +223,29 @@ def claim_summary(row: sqlite3.Row) -> dict:
         "status": row["status"],
         "status_label": status_label(row["status"]),
         "next_action": next_action(row),
+        "garage": garage_summary_from_claim(row),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "photo_count": row["photo_count"],
+        "garage_repair_estimate_inr": paise_to_inr(row["estimate_paise"]),
+    }
+
+
+def customer_summary(row: sqlite3.Row) -> dict:
+    """Build the claim summary for customer views, without internal states.
+
+    The raw status vocabulary names ops workflow (an unconfirmed rejection
+    recommendation, for example); the customer sees plain outcomes instead.
+    """
+
+    return {
+        "claim_id": row["claim_id"],
+        "claim_type": row["claim_type"],
+        "claim_type_label": CLAIM_TYPE_LABELS.get(row["claim_type"], row["claim_type"].title()),
+        "incident_date": row["incident_date"],
+        "status": row["status"],
+        "status_label": customer_status_label(row["status"]),
+        "next_action": customer_next_action(row),
         "garage": garage_summary_from_claim(row),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -208,7 +265,7 @@ def customer_detail(
     """Build the full public claim projection for the customer app."""
 
     return {
-        **claim_summary(row),
+        **customer_summary(row),
         "description": row["description"],
         "policy": policy_summary_from_claim(row),
         "documents": documents,
@@ -231,9 +288,9 @@ def claim_status(row: sqlite3.Row, timeline: list[dict]) -> dict:
         "claim_type": row["claim_type"],
         "claim_type_label": CLAIM_TYPE_LABELS.get(row["claim_type"], row["claim_type"].title()),
         "status": row["status"],
-        "status_label": status_label(row["status"]),
+        "status_label": customer_status_label(row["status"]),
         "status_updated_at": row["status_updated_at"],
-        "next_action": next_action(row),
+        "next_action": customer_next_action(row),
         "timeline": timeline,
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],

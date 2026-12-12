@@ -59,7 +59,10 @@ def test_status_change_creates_public_and_internal_audit_trail(
 
     customer_body = verified_client.get(f"/api/customer/claims/{claim_id}").json()
     assert customer_body["status"] == "MANUAL_REVIEW"
-    assert customer_body["next_action"]["text"] == "Review the boot lid photo."
+    # The customer sees the review state, never the reviewer's instructions.
+    assert customer_body["next_action"]["text"] == (
+        "The claims team is reviewing your claim. No action is needed from you."
+    )
     customer_latest = customer_body["timeline"][-1]
     assert customer_latest["public_message"] == "We are reviewing the damage evidence."
     assert customer_latest["internal_note"] is None
