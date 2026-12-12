@@ -8,6 +8,24 @@ import type {
 /** Sentinel used by the select controls for "no next action". */
 export const NO_ACTION = "__none"
 
+/** Default public message offered when a reviewer confirms a rejection. */
+export const REJECTION_PUBLIC_MESSAGE = "Your claim has been reviewed and closed."
+
+/**
+ * Pre-fills the review form so a reviewer can confirm a rejection in one
+ * click, then adjust the message and save. Nothing is sent until save.
+ */
+export function rejectionForm(): ReviewForm {
+  return {
+    status: "REJECTED",
+    owner: NO_ACTION,
+    actionType: NO_ACTION,
+    actionText: "",
+    publicMessage: REJECTION_PUBLIC_MESSAGE,
+    internalNote: "",
+  }
+}
+
 export interface ReviewForm {
   status: ClaimStatus
   owner: string

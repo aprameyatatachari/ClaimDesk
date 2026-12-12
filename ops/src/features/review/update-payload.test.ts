@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest"
 
 import type { ClaimStatus, NextAction, OpsClaimDetail } from "@/shared/api/types"
-import { buildClaimUpdate, NO_ACTION, type ReviewForm } from "@/features/review/update-payload"
+import {
+  buildClaimUpdate,
+  NO_ACTION,
+  REJECTION_PUBLIC_MESSAGE,
+  rejectionForm,
+  type ReviewForm,
+} from "@/features/review/update-payload"
 
 function claimFixture(
   status: ClaimStatus = "MANUAL_REVIEW",
@@ -144,5 +150,21 @@ describe("buildClaimUpdate", () => {
   it("treats an existing no-next-action claim as unchanged", () => {
     const claim = claimFixture("APPROVED", { owner: null, type: null, text: null })
     expect(buildClaimUpdate(claim, formFixture(claim))).toEqual({})
+  })
+
+  it("builds a complete rejection payload from the preset", () => {
+    const claim = claimFixture("REJECT_RECOMMENDED", {
+      owner: "ops",
+      type: "review_claim",
+      text: "Confirm the rejection recommendation.",
+    })
+    const payload = buildClaimUpdate(claim, rejectionForm())
+
+    expect(payload.status).toBe("REJECTED")
+    expect(payload.next_action_owner).toBeNull()
+    expect(payload.next_action_type).toBeNull()
+    expect(payload.next_action_text).toBeNull()
+    expect(payload.public_message).toBe(REJECTION_PUBLIC_MESSAGE)
+    expect(payload.internal_note).toBeUndefined()
   })
 })

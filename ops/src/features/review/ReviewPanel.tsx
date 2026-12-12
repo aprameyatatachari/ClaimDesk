@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { CheckCircle2, LoaderCircle, Lock, MessageSquare, Save } from "lucide-react"
+import { CheckCircle2, LoaderCircle, Lock, MessageSquare, Save, XCircle } from "lucide-react"
 
 import { api, ApiError } from "@/shared/api/client"
 import type { ClaimStatus, OpsClaimDetail } from "@/shared/api/types"
@@ -16,7 +16,7 @@ import {
 } from "@/shared/ui/select"
 import { Textarea } from "@/shared/ui/textarea"
 import { CLAIM_STATUSES } from "@/shared/lib/claim-status"
-import { buildClaimUpdate, NO_ACTION } from "@/features/review/update-payload"
+import { buildClaimUpdate, NO_ACTION, rejectionForm } from "@/features/review/update-payload"
 
 interface ReviewPanelProps {
   claim: OpsClaimDetail
@@ -71,6 +71,17 @@ export function ReviewPanel({ claim, nextActionTypes, onSaved }: ReviewPanelProp
     } finally {
       setSaving(false)
     }
+  }
+
+  function handleRejectPreset() {
+    const preset = rejectionForm()
+    setStatus(preset.status)
+    setOwner(preset.owner)
+    setActionType(preset.actionType)
+    setActionText(preset.actionText)
+    setPublicMessage(preset.publicMessage)
+    setSaved(false)
+    setError(null)
   }
 
   return (
@@ -214,19 +225,32 @@ export function ReviewPanel({ claim, nextActionTypes, onSaved }: ReviewPanelProp
             </p>
           ) : null}
 
-          <Button type="submit" className="w-full" disabled={saving || !dirty}>
-            {saving ? (
-              <>
-                <LoaderCircle className="animate-spin" aria-hidden="true" />
-                Saving
-              </>
-            ) : (
-              <>
-                <Save aria-hidden="true" />
-                Save update
-              </>
-            )}
-          </Button>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <Button type="submit" className="flex-1" disabled={saving || !dirty}>
+              {saving ? (
+                <>
+                  <LoaderCircle className="animate-spin" aria-hidden="true" />
+                  Saving
+                </>
+              ) : (
+                <>
+                  <Save aria-hidden="true" />
+                  Save update
+                </>
+              )}
+            </Button>
+            {claim.status !== "REJECTED" ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={handleRejectPreset}
+              >
+                <XCircle aria-hidden="true" />
+                Reject claim
+              </Button>
+            ) : null}
+          </div>
         </form>
       </CardContent>
     </Card>
